@@ -736,7 +736,7 @@ function banner(html,cls){const b=$("#banner");if(!html){b.hidden=true;return;}b
 let tT;function toast(t,cls){banner(esc(t),cls||"ok");clearTimeout(tT);tT=setTimeout(()=>banner(""),7000);}
 
 /* ---------- Kiểm tra hóa đơn ---------- */
-const docTypes=d=>new Set((d.pages||[]).map(p=>p.type));
+const docTypes=d=>new Set((d.setPages||d.pages||[]).map(p=>p.type));
 const hasSignedDnc=d=>docTypes(d).has("de_nghi_chi");
 const dKey=(ym,ifc,payee,mst)=>[ym,ifc,payee,mst].join("|");
 const invIfc=d=>d.ifc||tpls()[d.seller?.mst]?.ifc||ifcOfCat(d.cat);
@@ -820,6 +820,7 @@ async function processItem(q){
     q.hash=hash;step(olds.length?"Đang quét lại (thay bản nháp cũ)…":"Đang mở file…");
     let texts,thumbs,cropNo,cropAmt;try{({texts,thumbs,cropNo,cropAmt}=await readPages(q.file,step));}catch(e){const m=String(e.message||e);if(/Tesseract|tesseract|jsdelivr/.test(m))return skip(q,"Không đọc",DEMO?"Bản xem trước trong Claude không tải được bộ quét chữ (OCR). Trên Vercel file này được quét tự động.":"Không chạy được bộ quét chữ: "+m);return skip(q,"Lỗi","File lỗi, không mở được: "+m);}
     const r0=OCRP.parse(texts);if(!r0.ok)return nonInvoice(q,r0,texts,thumbs,hash);
+    if((r0.pages||[]).some(p=>p.type==="de_nghi_chi")){const done=await signedSet(q,r0,texts,thumbs,hash);if(done)return;}
     /* mỗi trang hóa đơn GTGT là 1 hóa đơn (trang nối tiếp cùng số HĐ thì gộp) */
     const built=[];
     for(let k=0;k<(r0.invPages||[0]).length;k++){let r=k?OCRP.parse(texts,k):r0;
@@ -843,6 +844,39 @@ async function processItem(q){
     await Store.put("inv",id,d);await putExtra(gid);S.queue=S.queue.filter(x=>x!==q);render();
   }catch(e){q.err=e.message||String(e);q.state="Lỗi";q.skipped=true;render();}
 }
+/* Bộ chứng từ đã ký (ĐNC đã ký + hóa đơn + giấy tờ kèm) của hóa đơn đã có trên app:
+   không đọc lại số tiền, chỉ tìm đúng ĐNC rồi kiểm bộ chứng từ có đồng nhất không */
+const numsIn=s=>[...OCRP.norm(s||"").matchAll(/\bh[a-z]\s*[:.;]\s*(\d{3,10})/g)].map(m=>m[1].replace(/^0+(?=\d)/,""));
+const hasNum=(txt,n)=>{n=String(n||"").replace(/^0+/,"");if(!n)return false;const d=String(txt||"").replace(/[^\d]+/g," ");return new RegExp("(^|\\s)0*"+n+"(\\s|$)").test(d);};
+async function signedSet(q,r,texts,thumbs,hash){const types=r.pages.map(p=>p.type);const ip=types.indexOf("de_nghi_chi");const dTxt=texts[ip]||"";
+  const nums=numsIn(dTxt);const ivTxt=(r.invPages||[]).map(i=>texts[i]).join("\n");
+  const ivNums=[...new Set((r.invPages||[]).map((_,k)=>{try{return String((k?OCRP.parse(texts,k):r).number||"").replace(/^0+/,"");}catch(e){return"";}}).filter(Boolean))];
+  const onPage=n=>ivNums.includes(String(n).replace(/^0+/,""))||hasNum(ivTxt,n);
+  const invOf=d=>S.inv.filter(i=>(d.invIds||[]).includes(i.id));
+  const score=d=>invOf(d).filter(i=>nums.includes(String(i.number).replace(/^0+/,""))||onPage(i.number)).length;
+  let cand=S.dnc.map(d=>[d,score(d)]).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);const top=cand.length?cand[0][1]:0;cand=cand.filter(x=>x[1]===top).map(x=>x[0]);let how="số HĐ";
+  if(!cand.length){const money=[...new Set((dTxt.match(/\d{1,3}(?:[.,]\d{3})+/g)||[]).map(x=>+x.replace(/[.,]/g,"")))];cand=S.dnc.filter(d=>{const tt=invOf(d).reduce((a,i)=>a+(+i.total||0),0);return tt&&money.includes(tt);});how="tổng tiền trên ĐNC";}
+  if(!cand.length)return false;/* hóa đơn chưa có trên app: đi luồng hóa đơn mới như cũ */
+  const ctx={types,ip,nums,ivTxt,ivNums,hash,thumbs,how};
+  if(cand.length>1){q.ctx=ctx;q.choices=cand.map(d=>({id:d.id,lbl:`${d.ifc} · ${ymLbl(d.month)} · HĐ ${invOf(d).map(i=>i.number).join(", ")}`}));q.state="Chọn ĐNC";q.err=`Bộ chứng từ đã ký khớp ${cand.length} ĐNC (theo ${how}). Chọn đúng ĐNC để gắn.`;render();return true;}
+  await attachSigned(q,cand[0],ctx);return true;}
+function setCheck(dn,ctx){const inv=S.inv.filter(i=>(dn.invIds||[]).includes(i.id));const appN=inv.map(i=>String(i.number).replace(/^0+/,""));const iss=[],info=[];
+  if(!ctx.nums.length)iss.push("Không đọc được số HĐ trên trang ĐNC đã ký");
+  else{const miss=appN.filter(n=>!ctx.nums.includes(n)),extra=ctx.nums.filter(n=>!appN.includes(n));if(miss.length)iss.push(`ĐNC đã ký thiếu HĐ ${miss.join(", ")} so với ĐNC trên app`);if(extra.length)iss.push(`ĐNC đã ký có HĐ ${extra.join(", ")} không thuộc ĐNC này`);}
+  const noPage=inv.filter(i=>!(ctx.ivNums||[]).includes(String(i.number).replace(/^0+/,""))&&!hasNum(ctx.ivTxt,i.number)).map(i=>i.number);const nIv=ctx.types.filter(x=>x==="hoa_don_vat").length;
+  if(!nIv)iss.push("Bản scan không có trang hóa đơn GTGT");else if(noPage.length)iss.push(`Không thấy trang hóa đơn số ${noPage.join(", ")} trong bản scan`);
+  if(nIv&&nIv<inv.length)iss.push(`Bản scan có ${nIv} trang hóa đơn, ĐNC có ${inv.length} hóa đơn`);
+  const i0=inv[0];if(i0&&!i0.noDnc&&i0.seller?.mst){const sets=stdSets(i0.seller.mst,i0.cat);const cur=[...new Set(ctx.types)].filter(x=>x&&x!=="khac"&&x!=="de_nghi_chi").sort().join("+");
+    if(!sets.length)info.push("Chưa có bộ chứng từ chuẩn của NCC này để so; app ghi nhớ bộ này.");
+    else if(!sets.includes(cur)){const A=new Set(cur.split("+").filter(Boolean));let best=null;sets.forEach(k=>{const B=new Set(k.split("+").filter(Boolean));const miss=[...B].filter(x=>!A.has(x)),extra=[...A].filter(x=>!B.has(x));const sc=miss.length+extra.length;if(!best||sc<best.sc)best={miss,extra,sc};});
+      if(best.miss.length)iss.push("Thiếu "+best.miss.map(x=>PAGE[x]||x).join(", ")+" so với bộ chứng từ chuẩn");if(best.extra.length)info.push("Có thêm "+best.extra.map(x=>PAGE[x]||x).join(", ")+" ngoài bộ chuẩn");}}
+  return{at:nowIso(),ok:!iss.length,issues:iss,info,types:ctx.types,how:ctx.how};}
+async function attachSigned(q,dn,ctx){q.state="Đang lưu bộ chứng từ đã ký…";render();const ck=setCheck(dn,ctx);
+  const url=await storeFile(q.file,dn.month+"/dnc-da-ky");const was=dn.status==="signed";
+  await Store.put("dnc",dn.id,Object.assign({},dn,{status:"signed",signedPage:ctx.thumbs[ctx.ip]||"",signedPages:ctx.thumbs,signedUrl:url,signedAt:nowIso(),signedNote:"Bộ chứng từ đã ký",signedHash:ctx.hash,setCheck:ck}));
+  for(const i of S.inv.filter(x=>(dn.invIds||[]).includes(x.id))){await Store.put("inv",i.id,Object.assign({},i,{setPages:ctx.types.map((t,k)=>({page:k+1,type:t})),setCheckOk:ck.ok}));}
+  q.choices=null;const msg=`${was?"Thay bộ chứng từ đã ký":"Đã gắn bộ chứng từ đã ký"} vào ĐNC ${dn.ifc} tháng ${ymLbl(dn.month)} (tìm theo ${ctx.how}). ${ck.ok?"Bộ chứng từ đồng nhất.":"Chưa đồng nhất: "+ck.issues.join("; ")+"."}`;
+  return skip(q,ck.ok?"Đã ký":"Đã ký – chưa đồng nhất",msg,{k:"dnc",id:dn.id});}
 /* File không có hóa đơn GTGT: ĐNC đã ký tải lại sau khi in -> gắn vào đúng ĐNC; thông báo / chứng từ khác -> lưu trữ, tự lấy tháng và NCC nếu đọc được */
 async function nonInvoice(q,r,texts,thumbs,hash){const types=r.pages.map(p=>p.type);const all=texts.join("\n");
   const ip=types.indexOf("de_nghi_chi");
@@ -1232,7 +1266,7 @@ function vList(){
    :`<div class="empty">Kỳ này và các kỳ so sánh chưa có hóa đơn.</div>`}</div>`;
   if(!list.length)return ckHtml+`<div class="panel empty">Tháng ${ymLbl(m)} chưa có ĐNC. ĐNC nằm theo tháng của ngày hóa đơn.</div>`;
   const items=list.map(dn=>{const x=dncData(dn);return`<div class="ditem" data-a="sel" data-id="${dn.id}" aria-current="${dn.id===S.selDnc}" tabindex="0">
-   <div class="row"><b class="grow">${esc(dn.ifc)} · ${esc(ifcName(dn.ifc))}</b>${dn.manual?`<span class="pill warn">Sửa tay</span>`:""}<span class="pill ${ST[dn.status][1]}">${ST[dn.status][0]}</span></div>
+   <div class="row"><b class="grow">${esc(dn.ifc)} · ${esc(ifcName(dn.ifc))}</b>${dn.manual?`<span class="pill warn">Sửa tay</span>`:""}${dn.setCheck&&!dn.setCheck.ok?`<span class="pill bad">Chưa đồng nhất</span>`:""}<span class="pill ${ST[dn.status][1]}">${ST[dn.status][0]}</span></div>
    <div class="k">${esc(x.bank.ten)} · ${x.nInv} HĐ · ngày đề nghị ${esc(dmy(dn.ngayDeNghi||dn.createdAt))}${dn.seq>1?` · ĐNC thứ ${dn.seq} trong tháng`:""}</div><div class="num"><b>${fmt(x.total)}</b> đ</div></div>`;}).join("");
   const sel=list.find(x=>x.id===S.selDnc);const sd=dncData(sel);
   const code=`ĐNC ${S.rap}-${sel.month}-${sel.ifc}-${String(sel.seq).padStart(2,"0")}`;
@@ -1240,7 +1274,8 @@ function vList(){
   const actions=sel.status==="signed"?`${sel.signedUrl?`<a href="${esc(sel.signedUrl)}" target="_blank" rel="noopener">📎 Mở file gốc</a>`:""}${sel.signedPage?`<button class="b p" data-a="printSigned" data-id="${sel.id}">🖨 In bản đã ký</button>`:""}<button class="b" data-a="print" data-id="${sel.id}">🖨 In bản app dựng</button><button class="b g" data-a="toggleRender" data-id="${sel.id}">${S.showRender===sel.id?"Xem bản đã ký":"Xem bản app dựng lại"}</button>`
     :`<button class="b" data-a="dncEdit" data-id="${sel.id}">✎ Sửa tay</button>${sel.manual?`<button class="b g" data-a="dncManualX" data-id="${sel.id}">${S.arm==="mx"+sel.id?"Bấm lần nữa để khôi phục":"↺ Khôi phục theo hóa đơn"}</button>`:""}<button class="b p" data-a="print" data-id="${sel.id}">🖨 ${sel.status==="printed"?"In lại":"In / Xuất PDF"}</button>${sel.status==="printed"?`<button class="b" data-a="signUp" data-id="${sel.id}">📎 Tải ĐNC đã ký</button>`:""}`;
   return ckHtml+`<div class="split"><div class="panel"><div class="row"><span class="ttl grow">${list.length} ĐNC tháng ${ymLbl(m)}</span><button class="b" data-a="printall" ${open.length?"":"disabled"}>🖨 Xuất PDF ${open.length} ĐNC chưa in</button></div><div class="dlist">${items}</div></div>
-   <div class="panel"><div class="row"><span class="ttl grow">${esc(code)}${sel.manual?` <span class="pill warn">Sửa tay</span>`:""}</span>${actions}</div>
+   <div class="panel"><div class="row"><span class="ttl grow">${esc(code)}${sel.manual?` <span class="pill warn">Sửa tay</span>`:""}${sel.setCheck?` <span class="pill ${sel.setCheck.ok?"ok":"bad"}">${sel.setCheck.ok?"Bộ chứng từ đồng nhất":"Bộ chứng từ chưa đồng nhất"}</span>`:""}</span>${actions}</div>
+   ${sel.setCheck&&(!sel.setCheck.ok||(sel.setCheck.info||[]).length)?`<div class="msg ${sel.setCheck.ok?"inf":"bad"}">${sel.setCheck.issues.map(x=>`• ${esc(x)}`).join("<br>")}${(sel.setCheck.info||[]).map(x=>`<div class="k">${esc(x)}</div>`).join("")}</div>`:""}
    ${sel.manual&&Math.abs(sd.total-sd.invTotal)>1?`<div class="msg warn">Tổng ĐNC sửa tay ${fmt(sd.total)} đ khác tổng hóa đơn ${fmt(sd.invTotal)} đ (lệch ${fmt(sd.total-sd.invTotal)} đ). Kinh phí và lưu trữ vẫn tính theo hóa đơn.</div>`:""}
    ${S.dncEdit&&S.dncEdit.id===sel.id?vDncEdit():""}
 
@@ -1315,12 +1350,12 @@ function renderModal(){const md=$("#modal");const open=S.modal||S.fedit||S.scanE
   if(S.fedit){setHTML($("#modalBox"),formEditor());return;}if(S.scanEdit){setHTML($("#modalBox"),scanEditor());return;}
   const drafts=S.inv.filter(i=>i.status==="draft").sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||""));
   const log=[...S.log].sort((a,b)=>(b.at||"").localeCompare(a.at||"")).slice(0,25);
-  const rc={"Đã lưu":"ok","Đã ký":"ok","Trùng":"warn","Chứng từ khác":"neu","Không đọc":"warn","Lỗi":"bad"};
+  const rc={"Đã lưu":"ok","Đã ký":"ok","Đã ký – chưa đồng nhất":"bad","Chọn ĐNC":"warn","Trùng":"warn","Chứng từ khác":"neu","Không đọc":"warn","Lỗi":"bad"};
   setHTML($("#modalBox"),`<div class="row"><span class="ttl grow" style="font-size:16px">📥 Tải chứng từ</span><button class="b" data-a="closeUp">Đóng</button></div>
   <div class="panel"><div class="drop" id="drop" tabindex="0" role="button" aria-label="Chọn file hóa đơn"><b>Kéo thả hoặc bấm để chọn file PDF / ảnh / XML hóa đơn điện tử</b><br>Mỗi file một bộ chứng từ. App tự đọc hóa đơn, tự xếp vào đúng tháng theo kỳ chi phí ghi trong nội dung hóa đơn. Có ĐNC đã ký: lưu thẳng thành Đã ký. Chỉ có hóa đơn: tạo ĐNC để in ký. File chỉ có ĐNC đã ký: tự gắn vào ĐNC đang chờ ký.</div>
    <input type="file" id="file" accept="application/pdf,image/jpeg,image/png,.xml,text/xml,application/xml" multiple hidden>
    
-   ${S.queue.map(q=>`<div class="row"><span class="pill ${rc[q.state]||"neu"}">${esc(q.state)}</span><span class="grow">${esc(q.name)}</span>${q.err?`<span class="k">${esc(q.err)}</span>`:""}${q.ref?`<button class="b sm" data-a="openRef" data-k="${q.ref.k}" data-id="${q.ref.id}">Mở bản đã có</button>`:""}${q.skipped?`<button class="b sm" data-a="dq" data-id="${q.id}">Bỏ</button>`:""}</div>`).join("")}</div>
+   ${S.queue.map(q=>`<div class="row"><span class="pill ${rc[q.state]||"neu"}">${esc(q.state)}</span><span class="grow">${esc(q.name)}</span>${q.err?`<span class="k">${esc(q.err)}</span>`:""}${(q.choices||[]).map(c=>`<button class="b sm p" data-a="pickDnc" data-id="${q.id}" data-k="${esc(c.id)}">${esc(c.lbl)}</button>`).join("")}${q.ref?`<button class="b sm" data-a="openRef" data-k="${q.ref.k}" data-id="${q.ref.id}">${q.ref.k==="dnc"?"Mở ĐNC":"Mở bản đã có"}</button>`:""}${q.skipped?`<button class="b sm" data-a="dq" data-id="${q.id}">Bỏ</button>`:""}</div>`).join("")}</div>
   ${draftsBox(drafts)}
   <div class="panel"><div class="row"><span class="ttl grow">Nhật ký tải lên</span>${S.log.length?`<button class="b sm d" data-a="logClr">${S.arm==="logClr"?"Bấm lần nữa để xóa nhật ký":"🗑 Xóa nhật ký"}</button>`:""}</div>${log.length?`<div class="scroll"><table class="t"><thead><tr><th>Thời gian</th><th>File</th><th>Kết quả</th><th>Chi tiết</th></tr></thead><tbody>${log.map(l=>`<tr><td style="white-space:nowrap">${esc(dmy(l.at))} ${esc(String(l.at).slice(11,16))}</td><td>${esc(l.file)}</td><td><span class="pill ${rc[l.result]||"neu"}">${esc(l.result)}</span></td><td>${esc(l.msg)}</td></tr>`).join("")}</tbody></table></div>`:`<div class="k">Chưa có lượt tải lên.</div>`}</div>`);}
 /* Bản nháp: gom theo bộ (cùng file / cùng ĐNC), mở lại được bất cứ lúc nào */
@@ -2331,6 +2366,7 @@ document.addEventListener("click",async e=>{const b0=e.target.closest("[data-a]"
   else if(a==="addItem"){S.edit.get(id).items.push({desc:"",amount:0,vatRate:null,hm:""});renderModal();bind();}
   else if(a==="rmItem"){S.edit.get(id).items.splice(+b.dataset.k,1);renderModal();bind();}
   else if(a==="dq"){S.queue=S.queue.filter(q=>q.id!==id);render();}
+  else if(a==="pickDnc"){const q=S.queue.find(x=>String(x.id)===String(id));const dn=S.dnc.find(x=>x.id===b.dataset.k);if(q&&dn&&q.ctx)await attachSigned(q,dn,q.ctx);}
   else if(a==="openRef"){const k=b.dataset.k;if(k==="dnc"){const d=S.dnc.find(x=>x.id===id);if(!d)return toast("Không còn bản này trên app.","bad");S.modal=false;setYM(d.month);S.tab="dnc";syncTabs();S.sub="list";S.selDnc=id;render();window.scrollTo(0,0);return;}
     const o=(k==="inv"?S.inv:S.docs).find(x=>x.id===id);if(!o)return toast("Không còn bản này trên app (có thể đã chuyển vào bảng lỗi).","bad");
     if(k==="inv"&&o.status!=="confirmed"){S.openG.add(o.gid||o.id);render();return;}
