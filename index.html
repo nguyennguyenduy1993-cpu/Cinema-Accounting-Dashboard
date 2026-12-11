@@ -561,8 +561,8 @@ const Store={
     root.child("settings").on("value",s=>{S.settings=fbFix("settings",s.val()||defSettings());renderSoon();},onErr);
     let loaded=0;KINDS.forEach(k=>root.child(k).on("value",s=>{S[k]=list(k,s.val());S.err[k]=[];if(++loaded===KINDS.length){S._loadedAll=true;seedOffer();}renderSoon();if(k==="forms"){hoAutoRelink();ttPurge();}if(k==="inv"||k==="dnc"||k==="settings")hmAutoFix();},onErr));
     firebase.database().ref("ctr/_shared/ho").on("value",s=>{const v=s.val()||{};S.ho={add:v.add||{},map:v.map||{},edit:v.edit||{},ren:v.ren||{},log:v.log||{}};_hoIx=null;renderSoon();hoAutoRelink();},onErr);
-    root.child("vpp").on("value",s=>{S.vpp=s.val()||{};_vpL=null;renderSoon();},onErr);
-    if(S.rap===RENT_RAP)root.child("rent").on("value",s=>{S.rent=s.val()||{};renderSoon();},onErr);
+    root.child("vpp").on("value",s=>{S.vpp=s.val()||{};_vpL=null;if(!s.exists())vpAutoSeed();renderSoon();},onErr);
+    if(S.rap===RENT_RAP)root.child("rent").on("value",s=>{S.rent=s.val()||{};if(!s.exists())rentAutoSeed();renderSoon();},onErr);
     firebase.database().ref("ctr/_shared/vppItems").on("value",s=>{S.vppAdd=s.val()||{};_vpI=null;renderSoon();},onErr);
     root.child("hist").limitToLast(30).on("value",s=>{S.hist=list(s.val()).sort((a,b)=>(b.at||"").localeCompare(a.at||""));},onErr);
     firebase.database().ref(".info/connected").on("value",s=>{$("#stat").textContent=s.val()?"● Đã đồng bộ":"○ Mất kết nối, thay đổi sẽ gửi khi có mạng";});
@@ -1762,7 +1762,7 @@ function formSummary(f){if(["quy_rap","quy_fb","float","du_thieu"].includes(f.ty
   return"";}
 function vScanList(mod){const ne=errList([mod]).length;if(S.errView["_"+mod])return errTabs(mod,ne)+vErr([mod]);return errTabs(mod,ne)+vScanList0(mod);}
 /* Gom bản scan theo đầu mục biên bản: Quỹ → Tài sản → F&B, rồi báo cáo F&B tải lên, cuối cùng là bản chưa nhận diện */
-function scanGroups(mod,list){const order=(mod==="kk"?kkTypes():Object.keys(FT).filter(k=>FT[k].mod===mod));const g=new Map();
+function scanGroups(mod,list){const order=(mod==="kk"?Object.keys(FT).filter(x=>FT[x].mod==="kk"):Object.keys(FT).filter(k=>FT[k].mod===mod));const g=new Map();
   list.forEach(x=>{const k=x.ftype&&FT[x.ftype]?x.ftype:x.type===SV_TYPE?"_sv":"_none";if(!g.has(k))g.set(k,[]);g.get(k).push(x);});
   const out=[];order.forEach(k=>{if(g.has(k))out.push([k,`${FT[k].grp?FT[k].grp+" · ":""}${FT[k].name}`,g.get(k)]);});
   if(g.has("_sv"))out.push(["_sv","F&B · Báo cáo F&B tải lên",g.get("_sv")]);[...g.keys()].filter(k=>!order.includes(k)&&k!=="_sv"&&k!=="_none").forEach(k=>out.push([k,FT[k]?.name||k,g.get(k)]));
@@ -1837,7 +1837,9 @@ async function saveForm(skipHo){const f=S.fedit;if(!f)return;
 /* ---------- Kiểm kê: kế hoạch định kỳ + báo cáo Vista ---------- */
 const KK_DEF={v:2,start:"2026-01",quy_rap:{mid:1,end:1},quy_fb:{mid:1,end:1},float:{mid:1,end:1},voucher:{mid:1,end:1},dong_phuc:{mid:1,end:1,months:""},fb_dem:{mid:1,end:1},fb_dc:{mid:1,end:1},du_thieu:{mid:0,end:0}};
 /* Quỹ F&B tiền mặt chỉ có ở PHI */
-const kkTypes=()=>Object.keys(FT).filter(x=>FT[x].mod==="kk"&&(x!=="quy_fb"||isPilot()));
+/* Quỹ F&B: chỉ PHI có, và bỏ từ kỳ 12/2026 (gộp vào biên bản kiểm kê sổ quỹ) */
+const QFB_END="2026-12";
+const kkTypes=ym=>Object.keys(FT).filter(x=>FT[x].mod==="kk"&&(x!=="quy_fb"||(isPilot()&&(ym||curYM())<QFB_END)));
 const kkPlan=()=>{const sp=(S.settings||{}).kkPlan||{};const p=Object.assign(clone(KK_DEF),sp);if(!(sp.v>=2)){p.v=2;p.start=KK_DEF.start;p.dong_phuc=clone(KK_DEF.dong_phuc);}if(!isPilot())delete p.quy_fb;return p;};
 const pad2=n=>String(n).padStart(2,"0");
 function addDays(d,n){const x=new Date(+d.slice(0,4),+d.slice(5,7)-1,+d.slice(8,10)+n);return`${x.getFullYear()}-${pad2(x.getMonth()+1)}-${pad2(x.getDate())}`;}
@@ -1859,7 +1861,7 @@ function kyState(type,ym,k,P){const f=kyForm(type,ym,k);const d=kyDates(ym)[k];c
   if(ym<(P.start||"0000"))return{lv:"",lbl:"Chưa theo dõi trên app",sym:"–"};
   if(t>addDays(d,3))return{lv:"bad",lbl:"Thiếu",sym:"✕"};if(t>=addDays(d,-2))return{lv:"warn",lbl:"Đến hạn",sym:"!"};return{lv:"neu",lbl:"Chưa đến kỳ",sym:"·"};}
 function vKkPlan(){const ym=curYM(),y=ym.slice(0,4),P=kkPlan(),D=kyDates(ym),t=today();
-  const kk=kkTypes();
+  const kk=kkTypes(ym);
   const card=k=>{const types=kk.filter(x=>inPlan(P[x],ym,k));const st=types.map(x=>[x,kyState(x,ym,k,P)]);const done=st.filter(([,s])=>s.sym==="✓").length;
     const sv=kySv(ym,k);const d=D[k];const dd=Math.round((new Date(d+"T00:00:00")-new Date(t+"T00:00:00"))/864e5);
     const extra=S.forms.filter(f=>modOf(f)==="kk"&&!types.includes(f.type)&&(()=>{const o=kyOf(f.date);return o&&o.ym===ym&&o.k===k})());
@@ -1869,8 +1871,8 @@ function vKkPlan(){const ym=curYM(),y=ym.slice(0,4),P=kkPlan(),D=kyDates(ym),t=t
        <td style="width:130px">${s.lv?`<span class="pill ${s.lv}">${s.lbl}</span>`:`<span class="k">${s.lbl}</span>`}${s.f?`<div class="k">Ngày ${fdate(s.f.date)}</div>`:""}</td>
        <td class="n" style="width:190px">${s.sc?`<button class="b sm" data-a="kkScanGo" data-id="${s.sc.id}">Xem scan</button> `:""}${s.f?`<button class="b sm" data-a="kkView" data-id="${s.f.id}">Xem</button>`:s.sc?"":(x==="fb_dem"||x==="fb_dc")&&sv?`<button class="b sm p" data-a="kkSv" data-k="${x}" data-id="${sv.id}">＋ Lập từ báo cáo Vista</button>`:`<button class="b sm" data-a="kkNew" data-k="${x}" data-d="${d}">＋ Lập</button>`}</td></tr>`).join("")||`<tr><td class="empty">Kỳ này không có biên bản nào trong kế hoạch.</td></tr>`}</tbody></table>
      ${extra.length?`<div class="k">Phát sinh ngoài kế hoạch: ${extra.map(f=>`<a href="#" data-a="kkView" data-id="${f.id}">${esc(FT[f.type].name)} ${fdate(f.date)}</a>`).join(", ")}</div>`:""}</div>`;};
-  const rows=kk.filter(x=>P[x]&&(P[x].mid||P[x].end));
-  const cell=(x,m,k)=>{const ymm=`${y}-${pad2(m)}`;if(!inPlan(P[x],ymm,k))return`<span class="mk"></span>`;const s=kyState(x,ymm,k,P);const tl=`${esc(FT[x].name)} · ${fdate(kyDates(ymm)[k])}: ${esc(s.lbl)}`;return s.sc?`<button class="mk ${s.lv}" data-a="kkScanGo" data-id="${s.sc.id}" title="${tl} – bấm để mở bản scan">${s.sym}</button>`:s.f?`<button class="mk ${s.lv}" data-a="kkView" data-id="${s.f.id}" title="${tl} – bấm để mở biên bản">${s.sym}</button>`:`<span class="mk ${s.lv}" title="${tl}">${s.sym}</span>`;};
+  const kkY=[...new Set([...kk,...(isPilot()&&y<=QFB_END.slice(0,4)?["quy_fb"]:[])])].filter(x=>FT[x]);const rows=Object.keys(FT).filter(x=>kkY.includes(x)&&P[x]&&(P[x].mid||P[x].end));
+  const cell=(x,m,k)=>{const ymm=`${y}-${pad2(m)}`;if(!inPlan(P[x],ymm,k)||(x==="quy_fb"&&ymm>=QFB_END))return`<span class="mk"></span>`;const s=kyState(x,ymm,k,P);const tl=`${esc(FT[x].name)} · ${fdate(kyDates(ymm)[k])}: ${esc(s.lbl)}`;return s.sc?`<button class="mk ${s.lv}" data-a="kkScanGo" data-id="${s.sc.id}" title="${tl} – bấm để mở bản scan">${s.sym}</button>`:s.f?`<button class="mk ${s.lv}" data-a="kkView" data-id="${s.f.id}" title="${tl} – bấm để mở biên bản">${s.sym}</button>`:`<span class="mk ${s.lv}" title="${tl}">${s.sym}</span>`;};
   const pe=S.planEdit;
   const editor=pe?`<div class="panel"><div class="row"><span class="ttl grow">Sửa kế hoạch kiểm kê định kỳ</span><button class="b" data-a="planCancel">Hủy</button><button class="b p" data-a="planSave">Lưu kế hoạch</button></div>
     <table class="t"><thead><tr><th>Biên bản</th><th class="c">Kỳ ngày 15</th><th class="c">Kỳ cuối tháng</th><th>Chỉ làm vào các tháng (để trống = mọi tháng)</th></tr></thead><tbody>
@@ -1994,6 +1996,10 @@ const vpImpM=m=>!!vpImpTo()&&m<=vpImpTo();
 const vpClosed=m=>vpImpM(m)||(today()>=vpLockDay(m)&&!(S.vpp?.cfg?.open||{})[m]);
 const vpEnded=m=>today()>mEnd(m);
 const vpSeedOf=()=>((readJson("seedVPP")||{})[S.rap])||null;
+/* dữ liệu kho nhúng sẵn: tự ghi lên hệ thống 1 lần khi kho của rạp còn trống, không hỏi */
+async function vpAutoSeed(){const sd=vpSeedOf();if(!sd||S._vpSeeded||DEMO)return;S._vpSeeded=1;const up={};["ton","nhap","xuat","adm","est","po","plan"].forEach(k=>{if(sd[k])up[k]=sd[k];});
+  Object.entries(sd.cfg||{}).forEach(([k,v])=>{if(k!=="sample")up["cfg/"+k]=v;});up["cfg/seededAt"]=nowIso();
+  try{await vpUpd(up);await Store.addHist({at:nowIso(),summary:`Tự đưa dữ liệu kho VPP có sẵn lên hệ thống: ${Object.keys(sd.nhap||{}).length} nhập, ${Object.keys(sd.xuat||{}).length} xuất`});}catch(e){S._vpSeeded=0;toast("Không ghi được dữ liệu kho có sẵn: "+(e.message||e),"bad");}}
 function vpHasBefore(ms){const L=vpLed();return L.nh.some(x=>x.d<ms)||L.xu.some(x=>x.d<ms)||L.ton.some(x=>x.d<ms);}
 function vpMonth(m){const L=vpLed(),ms=m+"-01",me=mEnd(m),closed=vpClosed(m),cnt=(S.vpp?.cnt||{})[m]||{},from=ymAdd(m,-6)+"-01";
   const res=new Map();const codes=new Set([...vItems().keys(),...L.byC.keys()]);
@@ -2240,7 +2246,7 @@ function vpChecks(m,MV){const out=[];if(vpClosed(m))return out;
   if(dp.length)out.push(["bad",`${dp.length} mã đếm dư so với tồn sổ: ${dp.slice(0,5).map(r=>`${esc(vpName(r.c))} (+${vpQ(r.diff)})`).join(", ")}${dp.length>5?"…":""}. Thường là còn hóa đơn/phiếu nhập chưa ghi vào Nhập kho.`,"nhap"]);
   return out;}
 function vVpXnt(m){const MV=vpMonth(m),cl=vpClosed(m),it=vItems();const ck=vpChecks(m,MV);const L=vpLed();
-  if(!L.nh.length&&!L.xu.length&&!L.ton.length)return`<div class="panel"><span class="ttl">Kho VPP & DCVS · ${esc(vpKho())}</span><div class="empty">Chưa có dữ liệu kho.</div><div class="row">${vpSeedOf()?`<button class="b p" data-a="vpSeed">📥 Đưa dữ liệu kho đã chuẩn bị sẵn (đến ${ymLbl(vpSeedOf().cfg?.impTo||"")})</button>`:""}<button class="b ${vpSeedOf()?"":"p"}" data-a="vpImpPick">📥 Import file XNT kế toán</button></div></div>`;
+  if(!L.nh.length&&!L.xu.length&&!L.ton.length)return`<div class="panel"><span class="ttl">Kho VPP & DCVS · ${esc(vpKho())}</span><div class="empty">Chưa có dữ liệu kho.</div><div class="row">${vpSeedOf()&&!DEMO?`<span class="k">Đang đưa dữ liệu kho có sẵn lên hệ thống…</span>`:`<button class="b p" data-a="vpImpPick">📥 Import file XNT kế toán</button>`}</div></div>`;
   const rows=[...MV.values()].filter(r=>it.has(r.c)||r.act).sort((a,b)=>{const ga=(it.get(a.c)?.grp||a.c.split("-")[0]),gb=(it.get(b.c)?.grp||b.c.split("-")[0]);return(ga===gb?0:ga==="DCVS"?-1:1)||a.c.localeCompare(b.c,undefined,{numeric:true});});
   const T=rows.reduce((a,r)=>{a.ov+=r.ov;a.nv+=r.nv;a.xv+=r.xv;a.ev+=r.ev;return a;},{ov:0,nv:0,xv:0,ev:0});
   const f=S.vpF||{a:1,g:"",q:""};const nDiff=rows.filter(r=>r.diff!=null&&r.diff<-1e-9).length;
@@ -2468,6 +2474,8 @@ function vpInput(t){if(t.matches("[data-vpxadd]")){S.vpXadd=t.value;clearTimeout
 /* ---------- Tiền thuê bổ sung (riêng PHI): doanh thu chia sẻ theo hợp đồng thuê, nhập từ Marketing Report Vista ---------- */
 const RENT_RAP="PHI";
 const rentSeedOf=()=>((readJson("seedRent")||{})[S.rap])||null;
+async function rentAutoSeed(){const sd=rentSeedOf();if(!sd||S._rtSeeded||DEMO)return;S._rtSeeded=1;
+  try{await rentUpd({days:sd.days,mon:sd.mon||{},params:sd.params||{},seededAt:nowIso()});await Store.addHist({at:nowIso(),summary:"Tự đưa dữ liệu Tiền thuê bổ sung 02–11/2026 từ file đối soát lên hệ thống"});}catch(e){S._rtSeeded=0;toast("Không ghi được dữ liệu thuê có sẵn: "+(e.message||e),"bad");}}
 const rentDim=ym=>+mEnd(ym).slice(8);
 async function rentUpd(obj){if(DEMO){S.rent=S.rent||{};for(const[p,v]of Object.entries(obj))vpSetDeep(S.rent,p,v);render();return;}await S.fb.child("rent").update(clean(obj));}
 function rentParams(ym){const P=S.rent?.params||{};const k=Object.keys(P).filter(x=>x<=ym).sort().pop();const p=k?P[k]:{};return{pct:p.pct!=null?+p.pct:13,base:p.base!=null?+p.base:435790152,from:k||""};}
@@ -2478,7 +2486,7 @@ function rentMonth(ym){const D=S.rent?.days||{};const days=Object.entries(D).fil
   return{ym,days,nDays:days.length,nMkt,T,sum,useOv,ov,why:S.rent?.mon?.[ym]?.why||"",p,share,add,gap:Math.max(0,p.base-share)};}
 const vnd=x=>fmt(Math.round(x));
 function vRent(){const m=curYM(),R=rentMonth(m),dim=rentDim(m),ed=!!S.setOk;const td=today();
-  const btn=`<input type="file" id="rentFile" accept="application/pdf" multiple hidden>`+fnMenu("rent",[{h:"Tải lên"},[`data-a="rentPick"`,"📥 Tải Marketing Report (PDF, mỗi file 1 ngày)"],!Object.keys(S.rent?.days||{}).length&&rentSeedOf()?[`data-a="rentSeed"`,"📥 Đưa dữ liệu 02–11/2026 từ file đối soát"]:null,{h:"Cài đặt"},[`data-a="rentPar"`,S.rentParOpen?"✕ Đóng điều khoản thuê":"⚙ Điều khoản thuê (% chia sẻ, tiền thuê cơ sở)"]]);
+  const btn=`<input type="file" id="rentFile" accept="application/pdf" multiple hidden>`+fnMenu("rent",[{h:"Tải lên"},[`data-a="rentPick"`,"📥 Tải Marketing Report (PDF, mỗi file 1 ngày)"],{h:"Cài đặt"},[`data-a="rentPar"`,S.rentParOpen?"✕ Đóng điều khoản thuê":"⚙ Điều khoản thuê (% chia sẻ, tiền thuê cơ sở)"]]);
   const miss=[];for(let i=1;i<=dim;i++){const d=`${m}-${String(i).padStart(2,"0")}`;if(d<td&&!(S.rent?.days||{})[d])miss.push(i);}
   const need=R.gap>0?Math.ceil(R.gap*100/R.p.pct):0;const left=Math.max(0,dim-(td.slice(0,7)===m?+td.slice(8)-1:td.slice(0,7)>m?dim:0));
   const head=`<div class="panel"><div class="row"><span class="ttl grow">Tiền thuê bổ sung · tháng ${ymLbl(m)}</span>${R.useOv?`<span class="pill warn" title="${esc(R.why)}">Số tổng tháng lấy từ file đối soát</span>`:""}${btn}</div>
