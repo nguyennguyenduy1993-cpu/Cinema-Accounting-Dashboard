@@ -2500,7 +2500,7 @@ function vVpDm(){const it=vItems(),ed=!!S.setOk,cfg=S.vpp?.cfg||{};const q=HOK(S
      <input data-vpi="code" value="${esc(nw.code||nextCode(nw.grp))}" style="width:110px" placeholder="Mã do kho HO cấp"><input data-vpi="name" value="${esc(nw.name||"")}" style="width:260px" placeholder="Tên hàng"><input data-vpi="dvt" value="${esc(nw.dvt||"")}" style="width:70px" placeholder="ĐVT">
      <input data-vpi="qc" value="${esc(nw.qc||"")}" style="width:110px" placeholder="Quy cách"><select data-vpi="nav">${["KHAC",...VP_NAV].map(n=>`<option value="${n}" ${nw.nav===n?"selected":""}>${n==="KHAC"?"KHAC":n+" · "+esc(vpNavName(n))}</option>`).join("")}</select><button class="b p sm" data-a="vpItAdd">＋ Thêm mã</button></div>`:""}
    <div class="scroll tall"><table class="t"><thead><tr><th>Mã</th><th>Tên hàng</th><th>ĐVT</th><th>Nhóm</th><th>Quy cách</th><th>Mã NAV</th><th title="Dòng hóa đơn có mã này tự vào hạng mục Kinh phí rạp">Hạng mục KP</th><th>Nguồn</th></tr></thead><tbody>
-   ${list.map(x=>`<tr><td>${esc(x.code)}</td><td>${esc(x.name)}</td><td>${esc(x.dvt)}</td><td>${esc(x.grp)}</td><td>${esc(x.qc||"")}</td><td>${esc(x.nav)}${x.nav!=="KHAC"?` <span class="k">${esc(vpNavName(x.nav))}</span>`:""}</td><td>${(()=>{const y=curYM().slice(0,4),cur=(cfg.hm||{})[x.code]||"",def=vpHmDef(x.code);const L=kpRows(y).filter(r=>/^(2|3\.2)\./.test(r.stt)&&!kpRows(y).some(z=>z.stt.startsWith(r.stt+".")));
+   ${list.map(x=>`<tr><td>${esc(x.code)}</td><td>${esc(x.name)}</td><td>${esc(x.dvt)}</td><td>${esc(x.grp)}</td><td>${esc(x.qc||"")}</td><td>${esc(x.nav)}${x.nav!=="KHAC"?` <span class="k">${esc(vpNavName(x.nav))}</span>`:""}</td><td>${(()=>{const y=curYM().slice(0,4),cur=(cfg.hm||{})[x.code]||"",def=vpHmDef(x.code);const L=kpRows(y).filter(r=>r.stt==="2.1"||/^(2|3\.2)\./.test(r.stt)&&!/^2\.1\./.test(r.stt)&&!kpRows(y).some(z=>z.stt.startsWith(r.stt+".")));
      return ed?`<select data-vphm="${esc(x.code)}" style="max-width:200px"><option value="">Mặc định ${esc(def)}</option>${L.map(r=>`<option value="${esc(r.stt)}" ${cur===r.stt?"selected":""}>${esc(r.stt)} ${esc(r.name)}</option>`).join("")}</select>`:`${esc(cur||def)}${cur?"":` <span class="k">mặc định</span>`}`;})()}</td><td class="k">${x.add?`Thêm ${esc(x.by||"")}`:"File mẫu"}</td></tr>`).join("")}</tbody></table></div></div>`;}
 
 /* ---- Phiếu PYCMH: in PDF ---- */
@@ -2817,7 +2817,7 @@ function vpOrdChange(t,later){const m=curYM(),ym=vpOMKey(m);
 /* ===================== Kinh phí rạp: dòng HĐ VPP/DCVS tự vào hạng mục theo mã hàng kho ===================== */
 function vpHmDef(code){const it=vItems().get(code);if(!it)return"";const n=nrm(it.name);
   if(it.nav==="ST006"||code==="VPP-019")return"2.2.1";
-  if(it.grp==="VPP")return"2.1.2";
+  if(it.grp==="VPP")return"2.1";
   if(/bao rac den/.test(n))return"3.2.2.1";if(/bao rac khong loi dai/.test(n))return"3.2.2.2";if(/bao rac khong loi trung/.test(n))return"3.2.2.3";if(/bao rac khong loi tieu/.test(n))return"3.2.2.4";
   if(it.nav==="ST003")return"3.2.2.6";if(it.nav==="ST004")return"3.2.2.7";return"3.2.2.5";}
 function vpHmRes(want,y){if(!want)return"";const st=new Set(kpRows(y).map(r=>r.stt));let h=want;while(h&&!st.has(h))h=h.split(".").slice(0,-1).join(".");return h&&hmOk(h,y)?h:"";}
@@ -2830,7 +2830,7 @@ function vpLineCode(i,li,it){const L=vpLed();const own=L.nh.filter(x=>x.invId===
 const vpHmBranch=h=>!h||/^2(\.|$)/.test(h)||/^3\.2(\.|$)/.test(h);
 function vpHmNew(i){const y=String(i.ky||i.date||"").slice(0,4);let ch=false;const items=(i.items||[]).map((it,li)=>{
     if(it._prevHm!=null||!vpHmBranch(it.hm))return it;const c=vpLineCode(i,li,it);let h=c?vpHmOf(c,y):"";
-    if(!h){const g=vpGrpOf(it.desc);h=g==="DCVS"?vpHmRes("3.2.2.5",y):g==="VPP"?vpHmRes("2.1.2",y):"";}
+    if(!h){const g=vpGrpOf(it.desc);h=g==="DCVS"?vpHmRes("3.2.2.5",y):g==="VPP"?vpHmRes("2.1",y):"";}
     if(!h||h===it.hm)return it;ch=true;return Object.assign({},it,{hm:h,_auto:c?`Theo mã kho ${c}`:"Tạm theo nhóm hàng, chưa chọn mã kho"});});
   return ch?items:null;}
 async function vpHmSync(list){if(!S.vpp)return 0;let n=0;
