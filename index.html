@@ -341,7 +341,11 @@ function parse(pageTexts,nth){
   if(!res.subtotal&&res.total&&res.vat)res.subtotal=res.total-res.vat;
   m=n.match(/th[a-z]ng\s*(\d{1,2})\s*\/\s*(20\d{2})/);res.ky=m?`${m[2]}-${String(m[1]).padStart(2,"0")}`:(res.date||"").slice(0,7);
   if(m&&res.date){const k=+m[2]*12+ +m[1],dd=+res.date.slice(0,4)*12+ +res.date.slice(5,7);if(+m[1]<1||+m[1]>12||Math.abs(k-dd)>6)res.ky=res.date.slice(0,7);}
-  const items=[];for(const l of lines){const nl=norm(l).trim();const mm=nl.match(/^[|\s]*(\d{1,2})\s*[|.,]?\s+([a-z].{3,}?)\s/);if(!mm)continue;const money=l.match(MONEY);if(!money)continue;
+  const qn=s=>{s=String(s);const c=[];if(/^\d+$/.test(s))c.push(+s);if(/^\d{1,3}(\.\d{3})+$/.test(s)||/^\d{1,3}(,\d{3})+$/.test(s))c.push(+s.replace(/[.,]/g,""));if(/^\d+[.,]\d{1,3}$/.test(s))c.push(+s.replace(/\./g,"").replace(",","."),+s.replace(",",".").replace(/\.(?=.*\.)/g,""));if(/^\d{1,3}(\.\d{3})+,\d+$/.test(s))c.push(+s.replace(/\./g,"").replace(",","."));return[...new Set(c.filter(x=>isFinite(x)))];};
+  const ROW=/^[|\s]*(\d{1,3})\s*[|.,]?\s+(.+?)\s+([^\d\s|%]{1,10})\s+(\d[\d.,]*)\s+(\d[\d.,]*)\s+(\d[\d.,]*)(?:\s+(\d{1,2})\s*%)?/;
+  const items=[];for(const l of lines){const nl=norm(l).trim();
+    const rm=l.match(ROW);if(rm&&/[a-zA-Z]/.test(norm(rm[2]))){const amt=toNum(rm[6]);let hit=null;for(const q of qn(rm[4]))for(const p of qn(rm[5]))if(!hit&&q>0&&p>0&&Math.abs(q*p-amt)<=Math.max(1,amt*0.001))hit=[q,p];
+      if(hit&&amt>0){const it={desc:rm[2].replace(/[|_~\]\[}{]/g," ").replace(/\s+/g," ").trim(),amount:amt,q:hit[0],dvt:rm[3],price:hit[1]};if(rm[7]!=null)it.vatRate=+rm[7];items.push(it);continue;}}const mm=nl.match(/^[|\s]*(\d{1,2})\s*[|.,]?\s+([a-z].{3,}?)\s/);if(!mm)continue;const money=l.match(MONEY);if(!money)continue;
     let amt;const pc=l.search(/\d{1,2}\s*%/);if(pc>0){const before=l.slice(0,pc).match(MONEY);amt=before?toNum(before[before.length-1]):toNum(money[money.length-1]);}else amt=toNum(money[money.length-1]);
     const desc=l.replace(/^[\W\s]*\d{1,2}\s*[|.,]?\s*/,"").replace(MONEY,"").replace(/\s(c[aá]i|l[ií]t|cu[oộ]n|kg|can|th[uù]ng|b[iị]ch|x[aấ]p|th[aá]ng|kwh|m3|chai|b[oộ]|h[oộ]p)\b.*$/i,"").replace(/[|_~\]\[}{]/g," ").replace(/\s+/g," ").trim();
     const vr=(l.match(/\b(0|5|8|10)\s*%/)||[])[1];if(amt>0)items.push(vr!=null?{desc,amount:amt,vatRate:+vr}:{desc,amount:amt});}
@@ -351,7 +355,7 @@ function parse(pageTexts,nth){
     if(h>=0)for(const l of lines.slice(h+1,e>h?e:h+25)){const nl=norm(l).trim();if(!/^[|\s\[({]*\d{1,2}\s*[|.,)]?\s+[a-z]/.test(nl))continue;
       let d=l.replace(/^[\W\s]*\d{1,2}\s*[|.,)]?\s*/,"").replace(MONEY,"").replace(/\s(c[aá]i|l[ií]t|cu[oộ]n|kg|can|th[uù]ng|b[iị]ch|x[aấ]p|th[aá]ng|kwh|m3|chai|b[oộ]|h[oộ]p|g[oó]i|l[aầ]n|chuy[eế]n|ph[aầ]n|t[uú]i|ram|h[uũ])\b.*$/i,"").replace(/[|_~\]\[}{]/g," ").replace(/\s+\d+\s*$/,"").replace(/\s+/g," ").trim();
       if(d.length>=3&&/[a-zà-ỹ]{2}/i.test(d))names.push(d);}
-    res.itemNames=names.slice(0,20);
+    res.itemNames=(res.items.length?res.items.map(x=>x.desc):names).slice(0,20);
     if(!res.items.length&&names.length===1&&res.subtotal)res.items=[{desc:names[0],amount:res.subtotal}];
     else if(res.items.length===names.length)res.items.forEach((it,i)=>{if(!it.desc||it.desc.length<3)it.desc=names[i];});}
   return res;}
@@ -821,6 +825,12 @@ async function xmlItem(q,hash){const doc=new DOMParser().parseFromString(await q
     await Store.put("inv",hit.id,upd);S.edit.delete(hit.id);await logIt(q.name,"Đã lưu",`Cập nhật số tiền HĐ ${number} theo XML: ${fmt(r.total)} đ`);S.queue=S.queue.filter(x=>x!==q);render();return;}
   Object.assign(d,{xmlOnly:true,xml:src,file:{name:q.name,url:src.url,pages:[]},fileHash:hash,fixed:["Số tiền lấy theo file XML hóa đơn điện tử"],source:"File XML"});
   const nid=uid();d.gid=S.joinGid||nid;S.openG.add(d.gid);await Store.put("inv",nid,d);S.queue=S.queue.filter(x=>x!==q);render();}
+/* Tải lại file gốc của HĐ VPP đã lưu (lưu khi chưa đọc SL/ĐVT): bổ sung SL, ĐVT, đơn giá từng dòng rồi nhập kho lại */
+async function vpRefresh(q,d){const o=clone(q.refresh);const ni=d.items||[];let c=0;
+  if(ni.length===o.items.length&&ni.every((x,j)=>Math.abs((+x.amount||0)-(+o.items[j].amount||0))<=1))o.items=o.items.map((x,j)=>{const y=ni[j];if(y.q>0){c++;return Object.assign({},x,{desc:y.desc,q:y.q,dvt:y.dvt||"",price:y.price||0});}return x;});
+  if(!c)return skip(q,"Trùng",`HĐ ${o.number} đã lưu. File không đọc được số lượng từng dòng khớp với hóa đơn đã lưu, nhập kho tay ở tab Kho VPP.`);
+  const id=o.id;delete o.id;await Store.put("inv",id,o);o.id=id;const n=await vpAutoInv(o,true);
+  await skip(q,"Đã lưu",`HĐ ${o.number}: đã bổ sung SL/ĐVT ${c} dòng. Tự nhập kho VPP ${n} dòng${o.items.length-n?`, ${o.items.length-n} dòng chờ chọn mã ở tab Kho VPP › Nhập kho`:""}.`);}
 async function skip(q,result,msg,ref){q.ref=ref||null;q.err=msg;q.state=result;q.skipped=true;render();await logIt(q.name,result,msg);}
 async function addFiles(files){
   for(const f of files){if(!/pdf|image\/|xml/.test(f.type)&&!/\.xml$/i.test(f.name)){S.queue.push({id:uid(),name:f.name,state:"Không đọc",err:"Chỉ nhận PDF, ảnh hoặc XML hóa đơn điện tử.",skipped:true});continue;}S.queue.push({id:uid(),file:f,name:f.name,state:"Đang kiểm tra file…"});}
@@ -835,7 +845,8 @@ async function processItem(q){
     const olds=hash?S.inv.filter(i=>i.fileHash===hash&&i.status!=="confirmed"):[];
     for(const o of olds){await Store.del("inv",o.id);S.edit.delete(o.id);}
     const same=hash&&(S.inv.find(i=>i.fileHash===hash&&i.status==="confirmed")||S.docs.find(i=>i.fileHash===hash));
-    if(same)return skip(q,"Trùng",`File này đã tải lên trước đây (${same.number?"HĐ "+same.number:same.type} ngày ${dmy(same.date)}, tháng ${ymLbl(same.month||"")}). Không đọc lại.`,{k:S.inv.includes(same)?"inv":"docs",id:same.id});
+    const vre=same&&S.inv.includes(same)&&vpIsVend(same)&&(same.items||[]).some(x=>!(x.q>0))?same:null;if(vre)q.refresh=vre;
+    if(same&&!vre)return skip(q,"Trùng",`File này đã tải lên trước đây (${same.number?"HĐ "+same.number:same.type} ngày ${dmy(same.date)}, tháng ${ymLbl(same.month||"")}). Không đọc lại.`,{k:S.inv.includes(same)?"inv":"docs",id:same.id});
     if(hash&&S.queue.some(x=>x!==q&&x.hash===hash))return skip(q,"Trùng","File bị chọn hai lần trong lượt này.");
     q.hash=hash;step(olds.length?"Đang quét lại (thay bản nháp cũ)…":"Đang mở file…");
     let texts,thumbs,cropNo,cropAmt,layer=[];try{({texts,thumbs,cropNo,cropAmt,layer=[]}=await readPages(q.file,step));}catch(e){const m=String(e.message||e);if(/Tesseract|tesseract|jsdelivr/.test(m))return skip(q,"Không đọc",DEMO?"Bản xem trước trong Claude không tải được bộ quét chữ (OCR). Trên Vercel file này được quét tự động.":"Không chạy được bộ quét chữ: "+m);return skip(q,"Lỗi","File lỗi, không mở được: "+m);}
@@ -849,11 +860,13 @@ async function processItem(q){
       if(k&&built.some(b=>b.number&&String(b.number)===String(r.number)))continue;
       r.allText=texts.join("\n");r.fromText=!!layer[r.invPage||0];const d=buildDraft(r,q);built.push(d);}
     const d=built[0];
+    if(q.refresh)return vpRefresh(q,d);
     const miss=[!d.seller.mst&&"MST",!d.number&&"số hóa đơn",!d.total&&!d.amtBad&&"tổng tiền"].filter(Boolean);
     if(miss.length)return skip(q,"Lỗi",`Hóa đơn mờ hoặc lỗi, không đọc được ${miss.join(", ")}. Scan lại rõ hơn rồi tải lên.`);
     const isDup=x=>S.inv.find(i=>i.seller?.mst===x.seller.mst&&String(i.number)===String(x.number)&&String(i.serial||"")===String(x.serial||""));
     const xm=S.inv.find(i=>i.status==="draft"&&i.xmlOnly&&i.seller?.mst===d.seller.mst&&String(i.number)===String(d.number));
     const dup=!xm&&isDup(d);
+    if(dup&&dup.status==="confirmed"&&vpIsVend(dup)&&(dup.items||[]).some(x=>!(x.q>0))&&(d.items||[]).some(x=>x.q>0)){q.refresh=dup;return vpRefresh(q,d);}
     if(dup)return skip(q,"Trùng",`Trùng HĐ ${d.serial} ${d.number} (${d.seller.name}) đã ${dup.status==="confirmed"?"lưu ở tháng "+ymLbl(dup.month||""):"có bản nháp chờ xác nhận"}. Không tạo thêm.`,{k:"inv",id:dup.id});
     step("Đang lưu file gốc…");
     const file={name:q.name,url:await storeFile(q.file,(d.date||"chua-ro").slice(0,7)+"/hoa-don"),pages:thumbs};const id=uid();const gid=S.joinGid||id;
@@ -969,7 +982,7 @@ function buildDraft(r,q){
   if(tpl?.anchors){const a=OCRP.readAnchors(r.text,tpl.anchors);["number","date","subtotal","vat","total"].forEach(k=>{if(r.amtBad&&/total|vat/.test(k))return;if(a[k]&&!r[k])r[k]=a[k];});}
   let serial=r.serial;if(tpl?.lastSerial&&(!serial||serial!==tpl.lastSerial&&serial.length===tpl.lastSerial.length&&[...serial].filter((ch,i)=>ch!==tpl.lastSerial[i]).length<=1))serial=tpl.lastSerial;
   const v=(S.byMst.get(mst)||[])[0];const used=S.inv.find(i=>i.status==="confirmed"&&i.seller?.mst===mst&&i.vendorNo);
-  let items=(r.items&&r.items.length?r.items:[{desc:(r.itemNames||[]).join("; ")||r.dncDesc||"",amount:r.subtotal}]).map(it=>{const ru=ruleFor(tpl,it.desc);return{desc:it.desc,amount:it.amount,vatRate:it.vatRate??(r.vatRate||tpl?.vatRate||null),hm:ru?ru[2]:""};});
+  let items=(r.items&&r.items.length?r.items:[{desc:(r.itemNames||[]).join("; ")||r.dncDesc||"",amount:r.subtotal}]).map(it=>{const ru=ruleFor(tpl,it.desc);const o={desc:it.desc,amount:it.amount,vatRate:it.vatRate??(r.vatRate||tpl?.vatRate||null),hm:ru?ru[2]:""};if(it.q>0)Object.assign(o,{q:it.q,dvt:it.dvt||"",price:it.price||0});return o;});
   const first=ruleFor(tpl,items.map(x=>x.desc).join(" "));
   /* chưa khớp quy tắc nào: lấy diễn giải / hạng mục của lần gần nhất cùng NCC */
   const lastInv=S.inv.filter(i=>i.status==="confirmed"&&i.seller?.mst===mst&&i.cat).sort((a,b)=>(b.confirmedAt||"").localeCompare(a.confirmedAt||""))[0];
@@ -1017,7 +1030,7 @@ function vpGrpOf(n){const t=nrm(n).split(" ").filter(w=>w.length>1);if(!t.length
 function itemCat(d,ruleHit){if(ruleHit)return"";const mst=d.seller?.mst;const names=[...new Set([...(d.itemNames||[]),...(d.items||[]).map(x=>x.desc)].map(x=>nrm(x)).filter(Boolean))];if(!names.length)return"";
   const ok=c=>cats().some(x=>x[0]===c);const hist=new Map();S.inv.filter(i=>i.status==="confirmed"&&i.seller?.mst===mst&&i.cat).forEach(i=>[...(i.itemNames||[]),...(i.items||[]).map(x=>x.desc)].forEach(n=>{const k=nrm(n);if(k)hist.set(k,i.cat);}));
   const h=names.map(n=>hist.get(n));if(h.every(Boolean)&&new Set(h).size===1&&ok(h[0]))return h[0];
-  if(!vpVend().includes(d.vendorNo))return"";const g=names.map(vpGrpOf);if(!g.every(Boolean)||new Set(g).size!==1)return"";const c=g[0]==="DCVS"?"Chi phí DCVS":"Chi phí VPP";return ok(c)?c:"";}
+  if(!vpIsVend(d))return"";const g=names.map(vpGrpOf);if(!g.every(Boolean)||new Set(g).size!==1)return"";const c=g[0]==="DCVS"?"Chi phí DCVS":"Chi phí VPP";return ok(c)?c:"";}
 async function confirmDraft(id,prevDn){let saved=null;
   const d=S.edit.get(id);if(!d)return;if(checks(d,id).some(x=>x.lv==="bad")){toast("Còn ô báo đỏ, chưa thể xác nhận.","bad");render();return false;}
   try{let payeeKey=d.payeeKey;let st=learnTemplate(d);
@@ -1039,7 +1052,8 @@ async function confirmDraft(id,prevDn){let saved=null;
       dncId=dn.id;saved=Object.assign({},dn,{invIds:[...new Set([...(dn.invIds||[]),id])]});await Store.put("dnc",dn.id,saved);}
     const rec=Object.assign({},d,{status:"confirmed",payeeKey:d.noDnc?"":payeeKey,newBank:null,ifc,month:ym,dncId,confirmedAt:nowIso()});delete rec.id;delete rec.gopTpl;
     await Store.put("inv",id,rec);await logIt(d.file?.name||"",`Đã lưu`,`HĐ ${d.serial} ${d.numberRaw||d.number} · ${d.seller.name} · ${fmt(d.total)} đ`);
-    S.edit.delete(id);toast(`Đã lưu HĐ ${d.number}${dncId?" vào ĐNC "+((saved&&saved.ifcs)||[ifc]).join(" + ")+" tháng "+ymLbl(ym):" (không ra ĐNC)"}. Đã ghi nhớ mẫu ${d.seller.name}.`);return saved;
+    let vn=0;try{vn=await vpAutoInv(Object.assign({},rec,{id}));}catch(e){}
+    S.edit.delete(id);toast(`Đã lưu HĐ ${d.number}${dncId?" vào ĐNC "+((saved&&saved.ifcs)||[ifc]).join(" + ")+" tháng "+ymLbl(ym):" (không ra ĐNC)"}. Đã ghi nhớ mẫu ${d.seller.name}.${vn?` Tự nhập kho VPP ${vn} dòng, dòng còn lại chờ chọn mã ở tab Kho VPP.`:""}`);return saved;
   }catch(e){toast("Không lưu được: "+(e.message||e),"bad");return false;}}
 async function removeInv(id){
   const i=S.inv.find(x=>x.id===id);if(!i)return;
@@ -2014,8 +2028,28 @@ function vpMonth(m){const L=vpLed(),ms=m+"-01",me=mEnd(m),closed=vpClosed(m),cnt
 function vpAvail(code,d,exceptId){const G=vpLed().byC.get(code);if(!G)return 0;let q=0;G.t.forEach(x=>{if(x.d<=d)q+=x.q;});G.n.forEach(x=>{if(x.d<=d)q+=x.q;});G.x.forEach(x=>{if(x.d<=d&&x.id!==exceptId)q-=x.q;});return vpR4(q);}
 function vpMinAfter(code,d,exceptId){/* tồn thấp nhất từ ngày d trở đi: xuất mới không được làm âm tồn ở bất kỳ ngày nào sau đó */const G=vpLed().byC.get(code);if(!G)return 0;const ev=[];G.t.forEach(x=>ev.push([x.d,x.q]));G.n.forEach(x=>ev.push([x.d,x.q]));G.x.forEach(x=>{if(x.id!==exceptId)ev.push([x.d,-x.q]);});ev.sort((a,b)=>a[0].localeCompare(b[0]));let q=0,mn=null;ev.forEach(([dd,v])=>{if(dd>d&&mn===null)mn=q;q+=v;if(dd>d)mn=Math.min(mn,q);});if(mn===null)mn=q;return vpR4(mn);}
 const vpVend=()=>{const c=S.vpp?.cfg?.vend;if(c&&c.length)return Array.isArray(c)?c:Object.values(c);const s=new Set(vpLed().nh.map(x=>x.ncc).filter(Boolean));return s.size?[...s]:["VD0000126","VD0002141","VD0000076"];};
-function vpLines(m){const vs=new Set(vpVend()),L=vpLed(),sk=S.vpp?.skip||{};const out=[];
-  S.inv.filter(i=>i.status==="confirmed"&&i.ky===m&&vs.has(i.vendorNo)).forEach(i=>(i.items||[]).forEach((it,li)=>{const key=i.id+"_"+li;
+/* NCC VPP/DCVS: nhận theo mã NCC đã khai báo và mọi mã NCC khác cùng MST (Minh Khôi có 3 mã NCC) */
+function vpIsVend(i){const vs=vpVend();if(vs.includes(i?.vendorNo))return true;const ms=new Set(vs.map(c=>mstN((S.byNo.get(c)||[])[2]||"")).filter(Boolean));const m=mstN(i?.seller?.mst||"");return!!m&&ms.has(m);}
+const vpU=s=>nrm(s||"").replace(/\s/g,"");
+/* SL kho: "1,5" và "1.5" đều là 1,5 (số lẻ tối đa 2 chữ số); "1.500" vẫn là 1500 */
+const vpNum=v=>{const s=String(v??"").trim();return/^\d+\.\d{1,2}$/.test(s)?+s:num(s);};
+/* Gợi ý mã cho dòng hàng trên hóa đơn: mã đã học → trùng tên → tên chứa đủ các từ (chỉ gợi ý, không tự nhập) */
+function vpAuto(it){const cf=S.vpp?.cfg||{},mp=cf.map||{},cv=cf.conv||{},h=HOK(it.desc),I=vItems();let code="",how="";
+  if(mp[h]&&I.has(mp[h])){code=mp[h];how="map";}
+  else{const q=nrm(it.desc);if(q){const ex=[...I.values()].filter(x=>nrm(x.name)===q);if(ex.length===1){code=ex[0].code;how="ten";}
+    else{const ws=q.split(" ");const pa=[...I.values()].filter(x=>{const n=nrm(x.name).split(" ");return ws.every(w=>n.includes(w));});if(pa.length===1){code=pa[0].code;how="gan";}}}}
+  const c=I.get(code);const sameU=!!c&&!!it.dvt&&vpU(c.dvt)===vpU(it.dvt);const f=code&&cv[h]&&cv[h].c===code?+cv[h].f:null;
+  const q=it.q>0&&c?(sameU?vpR4(it.q):f?vpR4(it.q*f):null):null;
+  return{code,how,q,sameU,f,ok:!!code&&how!=="gan"&&q>0&&(sameU||!!f)};}
+function vpSug(desc){const t=nrm(desc).split(" ").filter(Boolean);if(!t.length)return[];const sim=(a,b)=>a===b||(a.length>=3&&b.length>=3&&(a.startsWith(b)||b.startsWith(a)));
+  return[...vItems().values()].map(x=>{const u=nrm(x.name).split(" ").filter(Boolean);const hit=t.filter(w=>u.some(v=>sim(w,v))).length;return{x,sc:hit/Math.max(t.length,u.length)};}).filter(o=>o.sc>0).sort((a,b)=>b.sc-a.sc).slice(0,5).map(o=>o.x);}
+/* Ghi nhập kho từ hóa đơn: chỉ dòng có mã chắc chắn (đã học hoặc trùng tên) và cùng ĐVT với danh mục (hoặc đã có hệ số quy đổi) */
+async function vpAutoInv(i,force){if(!i||!i.id||i.status!=="confirmed"||!vpIsVend(i))return 0;const m=i.ky||ymOf(i.date);if(!m||vpClosed(m))return 0;const ex=S.vpp?.nhap||{},sk=S.vpp?.skip||{};const up={};let n=0;
+  (i.items||[]).forEach((it,li)=>{const k=i.id+"_"+li;if(sk[k]||(ex["i_"+k]&&!force))return;const a=vpAuto(it);if(!a.ok)return;
+    up["nhap/i_"+k]={d:i.date&&i.date.slice(0,7)===m?i.date:mEnd(m),pnk:ymTag(m+"-01","PNK"),code:a.code,q:a.q,v:+it.amount||0,hd:i.number||"",ncc:i.vendorNo||"",invId:i.id,li,src:"inv",auto:a.how,n:Date.now(),by:"auto",at:nowIso()};n++;});
+  if(n)await vpUpd(up);return n;}
+function vpLines(m){const L=vpLed(),sk=S.vpp?.skip||{};const out=[];
+  S.inv.filter(i=>i.status==="confirmed"&&i.ky===m&&vpIsVend(i)).forEach(i=>(i.items||[]).forEach((it,li)=>{const key=i.id+"_"+li;
     const done=L.nh.filter(x=>x.invId===i.id&&+x.li===li);out.push({i,it,li,key,done,skip:!!sk[key]});}));return out;}
 
 /* ---- Đọc file Excel bằng JSZip, đọc theo luồng (sheet TON DAU của file mẫu có hơn 80 MB XML) ---- */
@@ -2278,6 +2312,9 @@ function vVpXuat(m){const cl=vpClosed(m),L=vpLed(),it=vItems();const rows=L.xu.f
    ${rows.map(x=>`<tr><td>${esc(dmy(x.d))}</td><td>${esc(x.code)}</td><td>${esc(vpName(x.code))}</td><td class="r">${vpQ(x.q)}</td><td>${esc(it.get(x.code)?.dvt||"")}</td><td>${esc(x.bp||"")}</td><td>${esc(x.gc||"")}</td><td class="r">${x.O?fmt(x.O):""}</td><td class="r">${fmt(x.p)}</td><td class="k">${src[x.src]||""}</td><td class="k">${esc(x.by||"")}</td><td>${!cl&&(x.src==="use"||x.src==="adj")?`<button class="b sm" data-a="vpXuDel" data-k="${esc(x.id)}">✕</button>`:""}</td></tr>`).join("")||`<tr><td colspan="12" class="empty">Chưa có lần xuất nào trong tháng.</td></tr>`}
    </tbody></table></div></div>`;}
 function vpFilter(){const tb=$("#vpTbl");if(!tb)return;const f=S.vpF||{a:1,g:"",q:""},q=HOK(f.q);let n=0,t=0;tb.querySelectorAll("tbody tr").forEach(tr=>{t++;const ok=(!q||tr.dataset.vk.includes(q))&&(!f.g||tr.dataset.vg===f.g)&&(!f.a||tr.dataset.va==="1"||(q&&tr.dataset.vk.includes(q)));tr.style.display=ok?"":"none";if(ok)n++;});const c=$("#vpCnt");if(c)c.textContent=`${n}/${t} mã`;}
+function vpPend(x){const d=(S.vpLn||{})[x.key]||{};const a=vpAuto(x.it);const code=d.code??a.code;const sn=vItems().get(code);
+  const sameU=!!sn&&!!x.it.dvt&&vpU(sn.dvt)===vpU(x.it.dvt);const qa=code===a.code?a.q:(sameU&&x.it.q>0?vpR4(x.it.q):null);const qv=d.q??(qa!=null?String(qa):"");
+  return{code,how:a.how,userCode:d.code,qv,uw:!!sn&&!!x.it.dvt&&!sameU,ready:!!sn&&vpNum(qv)>0&&(d.code!=null||a.how!=="gan")};}
 function vVpNhap(m){const cl=vpClosed(m),L=vpLed(),it=vItems();const ln=vpLines(m);const pend=ln.filter(x=>!x.done.length&&!x.skip);const mp=S.vpp?.cfg?.map||{};const dr=S.vpLn||{};
   const rows=L.nh.filter(x=>x.d.slice(0,7)===m);const nm=c=>{const v=S.byNo.get(c);return v?String(v[1]).replace(/^Cinema - (Doanh nghiep - )?/i,""):c;};
   const nn=S.vpNew||{d:mEnd(m),code:"",q:"",v:"",hd:"",ncc:""};
@@ -2285,17 +2322,17 @@ function vVpNhap(m){const cl=vpClosed(m),L=vpLed(),it=vItems();const ln=vpLines(
   <div class="panel"><div class="row"><span class="ttl grow">Hóa đơn VPP/DCVS tháng ${ymLbl(m)} chờ nhập kho</span>${vpState(m)}</div>
    ${!ln.length?`<div class="empty">Tháng này chưa có hóa đơn đã xác nhận của NCC VPP/DCVS (${esc(vpVend().join(", "))}).</div>`:""}
    ${cl&&pend.length?`<div class="k">${ln.length} dòng hóa đơn của tháng. Tháng đã chốt nên số nhập kho lấy theo sổ bên dưới.</div>`:""}
-   ${!cl&&pend.length?`<div class="scroll"><table class="t"><thead><tr><th>Ngày HĐ</th><th>Số HĐ</th><th>NCC</th><th>Dòng hàng trên hóa đơn</th><th class="r">Tiền trước thuế</th><th>Mã hàng</th><th class="r">Số lượng</th><th>ĐVT</th><th></th></tr></thead><tbody>
-    ${pend.map(x=>{const d=dr[x.key]||{};const sug=d.code??mp[HOK(x.it.desc)]??"";const sn=it.get(sug);
-      return`<tr><td>${esc(dmy(x.i.date))}</td><td>${esc(x.i.number||"")}</td><td>${esc(nm(x.i.vendorNo))}</td><td>${esc(x.it.desc)}</td><td class="r">${fmt(x.it.amount)}</td>
-       <td><input list="vpcodes" data-vpl="${esc(x.key)}.code" value="${esc(sug)}" style="width:120px" ${cl?"disabled":""}>${sn?`<div class="k">${esc(sn.name)}</div>`:sug?`<div class="k" style="color:#c22">Không tìm thấy "${esc(sug)}"</div>`:""}</td>
-       <td class="r"><input data-vpl="${esc(x.key)}.q" data-n="1" value="${esc(d.q??"")}" style="width:80px;text-align:right" ${cl?"disabled":""}></td><td>${esc(sn?.dvt||"")}</td>
+   ${!cl&&pend.length?(()=>{const pr=pend.map(x=>Object.assign({},x,vpPend(x)));const rd=pr.filter(x=>x.ready).length;return`${rd?`<div class="row" style="margin:4px 0 8px"><button class="b sm p" data-a="vpLineAll">Nhập kho ${rd} dòng đã đủ mã và số lượng</button></div>`:""}<div class="scroll"><table class="t"><thead><tr><th>Ngày HĐ</th><th>Số HĐ</th><th>NCC</th><th>Dòng hàng trên hóa đơn</th><th class="r">SL · ĐVT trên HĐ</th><th class="r">Tiền trước thuế</th><th>Mã hàng</th><th class="r">SL nhập kho</th><th>ĐVT kho</th><th></th></tr></thead><tbody>
+    ${pr.map(x=>{const sug=x.code;const sn=it.get(sug);const sg=sn?[]:vpSug(x.it.desc);
+      return`<tr><td>${esc(dmy(x.i.date))}</td><td>${esc(x.i.number||"")}</td><td>${esc(nm(x.i.vendorNo))}</td><td>${esc(x.it.desc)}</td><td class="r">${x.it.q>0?`${vpQ(x.it.q)} ${esc(x.it.dvt||"")}`:`<span class="k">chưa đọc</span>`}</td><td class="r">${fmt(x.it.amount)}</td>
+       <td><input list="vpcodes" data-vpl="${esc(x.key)}.code" value="${esc(sug)}" style="width:120px" placeholder="Chọn mã">${sn?`<div class="k">${esc(sn.name)}${x.how==="gan"&&x.userCode==null?` · <b>gợi ý gần đúng, kiểm tra lại</b>`:""}</div>`:sug?`<div class="k" style="color:#c22">Không tìm thấy "${esc(sug)}"</div>`:""}${sg.length?`<div class="k">${sg.map(s=>`<button class="lnk" data-a="vpLPick" data-k="${esc(x.key)}" data-c="${esc(s.code)}">${esc(s.code)} · ${esc(s.name)} (${esc(s.dvt)})</button>`).join("<br>")}</div>`:""}</td>
+       <td class="r"><input data-vpl="${esc(x.key)}.q" data-n="1" value="${esc(x.qv)}" style="width:80px;text-align:right">${x.uw?`<div class="k" style="color:#b60;white-space:nowrap">HĐ tính ${esc(x.it.dvt)}, kho tính ${esc(sn.dvt)}</div>`:""}</td><td>${esc(sn?.dvt||"")}</td>
        <td style="white-space:nowrap">${cl?"":`<button class="b sm p" data-a="vpLine" data-k="${esc(x.key)}">Nhập kho</button> <button class="b sm" data-a="vpSkip" data-k="${esc(x.key)}" title="Dòng phí vận chuyển, dịch vụ… không nhập kho">Không nhập kho</button>`}</td></tr>`;}).join("")}
-   </tbody></table></div>`:ln.length?`<div class="msg ok">Đã xử lý hết ${ln.length} dòng hóa đơn của tháng.</div>`:""}
+   </tbody></table></div>`;})():ln.length?`<div class="msg ok">Đã xử lý hết ${ln.length} dòng hóa đơn của tháng.</div>`:""}
    ${ln.filter(x=>x.skip).length?`<div class="k" style="margin-top:6px">Không nhập kho: ${ln.filter(x=>x.skip).map(x=>`${esc(x.it.desc)} (HĐ ${esc(x.i.number||"")}) ${cl?"":`<button class="lnk" data-a="vpUnskip" data-k="${esc(x.key)}">bỏ đánh dấu</button>`}`).join(" · ")}</div>`:""}</div>
   <div class="panel"><div class="row"><span class="ttl grow">Phiếu nhập kho tháng ${ymLbl(m)} · ${rows.length} dòng · ${fmt(rows.reduce((a,x)=>a+x.v,0))} đ</span></div>
    <div class="scroll"><table class="t"><thead><tr><th>Ngày</th><th>Phiếu</th><th>Mã hàng</th><th>Tên hàng</th><th class="r">SL</th><th>ĐVT</th><th class="r">Thành tiền</th><th class="r">Đơn giá</th><th>Số HĐ</th><th>NCC</th><th>Nguồn</th><th></th></tr></thead><tbody>
-   ${rows.map(x=>`<tr><td>${esc(dmy(x.d))}</td><td>${esc(x.pnk||"")}</td><td>${esc(x.code)}</td><td>${esc(vpName(x.code))}</td><td class="r">${vpQ(x.q)}</td><td>${esc(it.get(x.code)?.dvt||"")}</td><td class="r">${fmt(x.v)}</td><td class="r">${x.q?fmt(x.v/x.q):""}</td><td>${esc(x.hd||"")}</td><td>${esc(x.ncc||"")}</td><td class="k">${{imp:"File XNT",inv:"Hóa đơn",tay:"Nhập tay"}[x.src]||""}</td><td>${!cl&&x.src!=="imp"?`<button class="b sm" data-a="vpNhDel" data-k="${esc(x.id)}">✕</button>`:""}</td></tr>`).join("")||`<tr><td colspan="12" class="empty">Chưa có phiếu nhập trong tháng.</td></tr>`}
+   ${rows.map(x=>`<tr><td>${esc(dmy(x.d))}</td><td>${esc(x.pnk||"")}</td><td>${esc(x.code)}</td><td>${esc(vpName(x.code))}</td><td class="r">${vpQ(x.q)}</td><td>${esc(it.get(x.code)?.dvt||"")}</td><td class="r">${fmt(x.v)}</td><td class="r">${x.q?fmt(x.v/x.q):""}</td><td>${esc(x.hd||"")}</td><td>${esc(x.ncc||"")}</td><td class="k">${{imp:"File XNT",inv:x.auto?"Hóa đơn (tự nhập)":"Hóa đơn",tay:"Nhập tay"}[x.src]||""}</td><td>${cl||x.src==="imp"?"":x.src==="inv"&&x.invId?`<button class="b sm" data-a="vpNhEdit" data-k="${esc(x.id)}" title="Trả dòng về danh sách chờ nhập kho để sửa mã hoặc số lượng">Sửa</button>`:`<button class="b sm" data-a="vpNhDel" data-k="${esc(x.id)}">✕</button>`}</td></tr>`).join("")||`<tr><td colspan="12" class="empty">Chưa có phiếu nhập trong tháng.</td></tr>`}
    ${cl?"":`<tr><td><input data-vpn="d" value="${esc(dmy(nn.d))}" style="width:96px" placeholder="dd/mm/yyyy"></td><td class="k">${ymTag(m+"-01","PNK")}</td><td><input list="vpcodes" data-vpn="code" value="${esc(nn.code)}" style="width:110px" placeholder="Mã hàng"></td><td class="k">${nn.code&&it.has(nn.code)?esc(vpName(nn.code)):nn.code?(vpMatches(nn.code).map(x=>`<button class="lnk" data-a="vpNhPick" data-k="${esc(x.code)}">${esc(x.code)} · ${esc(x.name)}</button>`).join("<br>")||`<span style="color:#c22">Không tìm thấy</span>`):""}</td>
      <td><input data-vpn="q" data-n="1" value="${esc(nn.q)}" style="width:70px;text-align:right" placeholder="SL"></td><td class="k">${esc(it.get(nn.code)?.dvt||"")}</td><td><input data-vpn="v" data-n="1" value="${esc(nn.v)}" style="width:110px;text-align:right" placeholder="Trước thuế"></td><td></td>
      <td><input data-vpn="hd" value="${esc(nn.hd)}" style="width:80px" placeholder="Số HĐ"></td><td><input data-vpn="ncc" value="${esc(nn.ncc)}" style="width:100px" placeholder="Mã NCC"></td><td colspan="2"><button class="b sm p" data-a="vpNhAdd">＋ Nhập tay</button></td></tr>`}
@@ -2420,11 +2457,18 @@ async function vpClick(a,b){const m=curYM(),k=b.dataset.k;
     const why=prompt(`Ghi xuất điều chỉnh cho ${df.length} mã thiếu so với tồn sổ.\nLý do (bắt buộc):`,"");if(why===null)return true;if(!String(why).trim()){toast("Cần ghi lý do điều chỉnh.","bad");return true;}
     const d=vpEnded(m)?mEnd(m):today();const up={};df.forEach(r=>{up["xuat/a_"+uid()]={d,pxk:ymTag(mEnd(m),"PXK"),code:r.c,q:vpR4(-r.diff),bp:"Kiểm đếm",gc:String(why).trim(),src:"adj",n:Date.now(),by:S.user?.u||S.rap,at:nowIso()};});
     await vpUpd(up);await Store.addHist({at:nowIso(),summary:`Điều chỉnh kho VPP ${ymLbl(m)} theo kiểm đếm: ${df.length} mã – ${String(why).trim()}`});toast(`Đã ghi điều chỉnh ${df.length} mã. Tồn sổ giờ khớp số đếm.`);return true;}
-  if(a==="vpLine"){const x=vpLines(m).find(z=>z.key===k);if(!x)return true;const d=(S.vpLn||{})[k]||{};const code=vpResolve(d.code??(S.vpp?.cfg?.map||{})[HOK(x.it.desc)]??"");const q=num(d.q);
-    if(!vItems().has(code)){toast("Chọn mã hàng có trong danh mục.","bad");return true;}if(!(q>0)){toast("Nhập số lượng nhập kho.","bad");return true;}
-    const dd=x.i.date&&x.i.date.slice(0,7)===m?x.i.date:mEnd(m);
-    await vpUpd({[`nhap/i_${k}`]:{d:dd,pnk:ymTag(m+"-01","PNK"),code,q,v:+x.it.amount||0,hd:x.i.number||"",ncc:x.i.vendorNo||"",invId:x.i.id,li:x.li,src:"inv",n:Date.now(),by:S.user?.u||S.rap,at:nowIso()},[`cfg/map/${HOK(x.it.desc)||"x"}`]:code});
-    if(S.vpLn)delete S.vpLn[k];render();toast(`Đã nhập kho ${vpQ(q)} ${vItems().get(code).dvt} ${vpName(code)}.`);return true;}
+  if(a==="vpLine"||a==="vpLineAll"){const ls=vpLines(m).filter(x=>!x.done.length&&!x.skip&&(a==="vpLineAll"||x.key===k));if(!ls.length)return true;const up={};let n=0,last="";
+    for(const x of ls){const p=vpPend(x);const code=vpResolve(p.code||"");const q=vpNum(p.qv);
+      if(a==="vpLineAll"&&!p.ready)continue;
+      if(!vItems().has(code)){toast("Chọn mã hàng có trong danh mục.","bad");return true;}if(!(q>0)){toast("Nhập số lượng nhập kho.","bad");return true;}
+      const dd=x.i.date&&x.i.date.slice(0,7)===m?x.i.date:mEnd(m);const h=HOK(x.it.desc)||"x";
+      up[`nhap/i_${x.key}`]={d:dd,pnk:ymTag(m+"-01","PNK"),code,q,v:+x.it.amount||0,hd:x.i.number||"",ncc:x.i.vendorNo||"",invId:x.i.id,li:x.li,src:"inv",n:Date.now(),by:S.user?.u||S.rap,at:nowIso()};up[`cfg/map/${h}`]=code;
+      if(p.uw&&x.it.q>0)up[`cfg/conv/${h}`]={c:code,f:vpR4(q/x.it.q),u:x.it.dvt};
+      if(S.vpLn)delete S.vpLn[x.key];n++;last=`${vpQ(q)} ${vItems().get(code).dvt} ${vpName(code)}`;}
+    if(!n){toast("Chưa có dòng nào đủ mã và số lượng.","bad");return true;}
+    await vpUpd(up);render();toast(n>1?`Đã nhập kho ${n} dòng hóa đơn.`:`Đã nhập kho ${last}.`);return true;}
+  if(a==="vpLPick"){S.vpLn=S.vpLn||{};S.vpLn[k]=Object.assign(S.vpLn[k]||{},{code:b.dataset.c});render();return true;}
+  if(a==="vpNhEdit"){const o=(S.vpp?.nhap||{})[k];if(!o||vpClosed(o.d.slice(0,7)))return true;S.vpLn=S.vpLn||{};S.vpLn[o.invId+"_"+o.li]={code:o.code,q:String(o.q)};await vpUpd({["nhap/"+k]:null});toast("Dòng đã trả về bảng chờ nhập kho phía trên. Sửa mã hoặc số lượng rồi bấm Nhập kho.");return true;}
   if(a==="vpSkip"){await vpUpd({["skip/"+k]:1});return true;}
   if(a==="vpUnskip"){await vpUpd({["skip/"+k]:null});return true;}
   if(a==="vpNhDel"){const o=(S.vpp?.nhap||{})[k];if(!o||vpClosed(o.d.slice(0,7)))return true;if(S.arm!=="vpd"+k){S.arm="vpd"+k;toast("Bấm ✕ lần nữa để xóa dòng nhập kho.","bad");return true;}S.arm=null;await vpUpd({["nhap/"+k]:null});toast("Đã xóa dòng nhập kho.");return true;}
