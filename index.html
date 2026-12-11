@@ -1113,7 +1113,7 @@ async function confirmDraft(id,prevDn){let saved=null;
     const rec=Object.assign({},d,{status:"confirmed",payeeKey:d.noDnc?"":payeeKey,newBank:null,ifc,month:ym,dncId,confirmedAt:nowIso()});delete rec.id;delete rec.gopTpl;
     await Store.put("inv",id,rec);await logIt(d.file?.name||"",`Đã lưu`,`HĐ ${d.serial} ${d.numberRaw||d.number} · ${d.seller.name} · ${fmt(d.total)} đ`);
     let vn=0;try{vn=await vpAutoInv(Object.assign({},rec,{id}));}catch(e){}
-    S.edit.delete(id);toast(`Đã lưu HĐ ${d.number}${dncId?" vào ĐNC "+((saved&&saved.ifcs)||[ifc]).join(" + ")+" tháng "+ymLbl(ym):" (không ra ĐNC)"}. Đã ghi nhớ mẫu ${d.seller.name}.${vn?` Tự nhập kho VPP ${vn} dòng${vpAutoInv.left>0?`, ${vpAutoInv.left} dòng chờ chọn mã ở tab Kho VPP`:""}.`:""}`);return saved;
+    S.edit.delete(id);toast(`Đã lưu HĐ ${d.number}${dncId?" vào ĐNC "+((saved&&saved.ifcs)||[ifc]).join(" + ")+" tháng "+ymLbl(ym):" (không ra ĐNC)"}. Đã ghi nhớ mẫu ${d.seller.name}.${vpAutoInv.xnt?` HĐ này đã có trong XNT kế toán nên không nhập kho thêm.`:vn?` Tự nhập kho VPP ${vn} dòng${vpAutoInv.left>0?`, ${vpAutoInv.left} dòng chờ chọn mã ở tab Kho VPP`:""}.`:""}`);return saved;
   }catch(e){toast("Không lưu được: "+(e.message||e),"bad");return false;}}
 async function removeInv(id){
   const i=S.inv.find(x=>x.id===id);if(!i)return;
@@ -2100,21 +2100,39 @@ function vpAuto(it,inv){const cf=S.vpp?.cfg||{},mv=cf.mapv||{},mp=cf.map||{},h=H
   if(mv[mk]&&I.has(mv[mk])){code=mv[mk];how="map";}
   else if(mp[h]&&I.has(mp[h])){code=mp[h];how="map";}
   else{const q=nrm(it.desc);if(q){const ex=[...I.values()].filter(x=>nrm(x.name)===q);if(ex.length===1){code=ex[0].code;how="ten";}
-    else{const ws=q.split(" ");const pa=[...I.values()].filter(x=>{const n=nrm(x.name).split(" ");return ws.every(w=>n.includes(w));});if(pa.length===1){code=pa[0].code;how="gan";}}}}
+    else{const ws=q.split(" ");const pa=[...I.values()].filter(x=>{const n=nrm(x.name).split(" ");return ws.every(w=>n.includes(w));});if(pa.length===1){code=pa[0].code;how="gan";}}}
+    if(!code){const bp=vpByPrice(it,inv);if(bp){code=bp;how="gia";}}}
   const c=I.get(code);const sameU=!!c&&!!it.dvt&&vpU(c.dvt)===vpU(it.dvt);const cvo=(cf.convv||{})[mk]||(cf.conv||{})[h];const f=code&&cvo&&cvo.c===code?+cvo.f:null;
   const q=it.q>0&&c?(sameU?vpR4(it.q):f?vpR4(it.q*f):null):null;
-  return{code,how,q,sameU,f,ok:!!code&&how!=="gan"&&q>0&&(sameU||!!f)};}
+  return{code,how,q,sameU,f,ok:!!code&&(how==="map"||how==="ten")&&q>0&&(sameU||!!f)};}
 function vpSug(desc){const t=nrm(desc).split(" ").filter(Boolean);if(!t.length)return[];const sim=(a,b)=>a===b||(a.length>=3&&b.length>=3&&(a.startsWith(b)||b.startsWith(a)));
   return[...vItems().values()].map(x=>{const u=nrm(x.name).split(" ").filter(Boolean);const hit=t.filter(w=>u.some(v=>sim(w,v))).length;return{x,sc:hit/Math.max(t.length,u.length)};}).filter(o=>o.sc>0).sort((a,b)=>b.sc-a.sc).slice(0,5).map(o=>o.x);}
 /* Ghi nhập kho từ hóa đơn: chỉ dòng có mã chắc chắn (đã học hoặc trùng tên) và cùng ĐVT với danh mục (hoặc đã có hệ số quy đổi) */
-async function vpAutoInv(i,force){if(!i||!i.id||i.status!=="confirmed"||!vpIsVend(i))return 0;const m=i.ky||ymOf(i.date);if(!m||vpClosed(m))return 0;const ex=S.vpp?.nhap||{},sk=S.vpp?.skip||{};const up={};let n=0;
+async function vpAutoInv(i,force){vpAutoInv.left=0;vpAutoInv.xnt=0;if(!i||!i.id||i.status!=="confirmed"||!vpIsVend(i))return 0;
+  const xr=vpInXnt(i);if(xr){await vpLearnXnt([i]);vpAutoInv.xnt=1;return 0;}vpAutoInv.xnt=0;const m=i.ky||ymOf(i.date);if(!m||vpClosed(m))return 0;const ex=S.vpp?.nhap||{},sk=S.vpp?.skip||{};const up={};let n=0;
   (i.items||[]).forEach((it,li)=>{const k=i.id+"_"+li;if(sk[k]||(ex["i_"+k]&&!force))return;if((S.vpp?.cfg?.skipd||{})[vpMk(i,it.desc)]){up["skip/"+k]=1;return;}const a=vpAuto(it,i);if(!a.ok)return;
     up["nhap/i_"+k]={d:i.date&&i.date.slice(0,7)===m?i.date:mEnd(m),pnk:ymTag(m+"-01","PNK"),code:a.code,q:a.q,v:+it.amount||0,hd:i.number||"",ncc:i.vendorNo||"",invId:i.id,li,src:"inv",auto:a.how,n:Date.now(),by:"auto",at:nowIso()};n++;});
   vpAutoInv.left=(i.items||[]).length-n-Object.keys(up).filter(k=>k.startsWith("skip/")).length-(i.items||[]).filter((it,li)=>sk[i.id+"_"+li]).length;
   if(Object.keys(up).length)await vpUpd(up);return n;}
+/* HĐ đã có trong XNT kế toán: cùng số HĐ, cùng MST NCC, tổng tiền các dòng XNT = tiền trước thuế của HĐ → coi là đã nhập kho, không tạo thêm */
+const vpHd=s=>String(s??"").trim().replace(/^0+(?=\d)/,"");const vpMstOf=c=>mstN((S.byNo.get(c)||[])[2]||"");
+function vpInXnt(i){const L=vpLed(),hd=vpHd(i.number),ms=mstN(i.seller?.mst||"");if(!hd)return null;
+  const rs=L.nh.filter(x=>x.src==="imp"&&vpHd(x.hd)===hd&&(x.ncc===i.vendorNo||ms&&vpMstOf(x.ncc)===ms));if(!rs.length)return null;
+  const tot=rs.reduce((a,x)=>a+x.v,0);return Math.abs(tot-(+i.subtotal||0))<=2?rs:null;}
+/* Học mã từ XNT kế toán: dòng HĐ ghép với dòng XNT cùng số tiền (HĐ 1 dòng thì lấy luôn mã của XNT nếu chỉ 1 mã) */
+function vpLearnOf(i,rs,cf,up){const its=i.items||[];const used=new Set();
+  its.forEach((it,li)=>{let m=null;if(its.length===1){const cs=[...new Set(rs.map(x=>x.code))];if(cs.length===1)m={code:cs[0],q:rs.reduce((a,x)=>a+x.q,0)};}
+    else{const c=rs.filter((x,j)=>!used.has(j)&&Math.abs(x.v-(+it.amount||0))<=1);if(c.length>=1&&new Set(c.map(x=>x.code)).size===1){const j=rs.indexOf(c[0]);used.add(j);m={code:c[0].code,q:c[0].q};}}
+    if(!m||!vItems().has(m.code))return;const mk=vpMk(i,it.desc);if(!(cf.mapv||{})[mk]&&!up[`cfg/mapv/${mk}`])up[`cfg/mapv/${mk}`]=m.code;
+    const c=vItems().get(m.code);if(it.q>0&&it.dvt&&vpU(c.dvt)!==vpU(it.dvt)&&m.q>0&&!(cf.convv||{})[mk])up[`cfg/convv/${mk}`]={c:m.code,f:vpR4(m.q/it.q),u:it.dvt};});}
+async function vpLearnXnt(list){const cf=S.vpp?.cfg||{},up={};(list||S.inv.filter(i=>i.status==="confirmed"&&vpIsVend(i))).forEach(i=>{const rs=vpInXnt(i);if(rs)vpLearnOf(i,rs,cf,up);});
+  if(Object.keys(up).length)await vpUpd(up);return Object.keys(up).length;}
+/* Gợi ý theo lịch sử giá: NCC (cùng MST) từng bán đúng 1 mã ở đơn giá này */
+function vpByPrice(it,inv){if(!(it.price>0)||!inv)return"";const ms=mstN(inv.seller?.mst||"");if(!ms)return"";
+  const cs=new Set(vpLed().nh.filter(x=>x.q>0&&(x.ncc===inv.vendorNo||vpMstOf(x.ncc)===ms)&&Math.abs(x.v/x.q-it.price)<=Math.max(1,it.price*0.005)).map(x=>x.code));return cs.size===1?[...cs][0]:"";}
 function vpLines(m){const L=vpLed(),sk=S.vpp?.skip||{};const out=[];
   S.inv.filter(i=>i.status==="confirmed"&&i.ky===m&&vpIsVend(i)).forEach(i=>(i.items||[]).forEach((it,li)=>{const key=i.id+"_"+li;
-    const done=L.nh.filter(x=>x.invId===i.id&&+x.li===li);out.push({i,it,li,key,done,skip:!!sk[key]||!done.length&&!!(S.vpp?.cfg?.skipd||{})[vpMk(i,it.desc)]});}));return out;}
+    let done=L.nh.filter(x=>x.invId===i.id&&+x.li===li);if(!done.length){const xr=vpInXnt(i);if(xr)done=xr.map(r=>Object.assign({},r,{xnt:1}));}out.push({i,it,li,key,done,skip:!!sk[key]||!done.length&&!!(S.vpp?.cfg?.skipd||{})[vpMk(i,it.desc)]});}));return out;}
 
 /* ---- Đọc file Excel bằng JSZip, đọc theo luồng (sheet TON DAU của file mẫu có hơn 80 MB XML) ---- */
 async function xlRead(file,want){await loadJSZip();const zip=await JSZip.loadAsync(await file.arrayBuffer());
@@ -2378,7 +2396,7 @@ function vVpXuat(m){const cl=vpClosed(m),L=vpLed(),it=vItems();const rows=L.xu.f
 function vpFilter(){const tb=$("#vpTbl");if(!tb)return;const f=S.vpF||{a:1,g:"",q:""},q=HOK(f.q);let n=0,t=0;tb.querySelectorAll("tbody tr").forEach(tr=>{t++;const ok=(!q||tr.dataset.vk.includes(q))&&(!f.g||tr.dataset.vg===f.g)&&(!f.a||tr.dataset.va==="1"||(q&&tr.dataset.vk.includes(q)));tr.style.display=ok?"":"none";if(ok)n++;});const c=$("#vpCnt");if(c)c.textContent=`${n}/${t} mã`;}
 function vpPend(x){const d=(S.vpLn||{})[x.key]||{};const a=vpAuto(x.it,x.i);const code=d.code??a.code;const sn=vItems().get(code);
   const sameU=!!sn&&!!x.it.dvt&&vpU(sn.dvt)===vpU(x.it.dvt);const qa=code===a.code?a.q:(sameU&&x.it.q>0?vpR4(x.it.q):null);const qv=d.q??(qa!=null?String(qa):"");
-  return{code,how:a.how,userCode:d.code,qv,uw:!!sn&&!!x.it.dvt&&!sameU,ready:!!sn&&vpNum(qv)>0&&(d.code!=null||a.how!=="gan")};}
+  return{code,how:a.how,userCode:d.code,qv,uw:!!sn&&!!x.it.dvt&&!sameU,ready:!!sn&&vpNum(qv)>0&&(d.code!=null||(a.how!=="gan"&&a.how!=="gia"))};}
 /* Tách 1 dòng hóa đơn chưa đọc được thành các dòng hàng thật trên hóa đơn: tổng tiền các dòng phải bằng đúng tiền dòng gốc */
 function vpSplitRow(x){const sp=S.vpSp,it=vItems();const tot=sp.rows.reduce((a,r)=>a+num(r.v),0);const rest=(+x.it.amount||0)-tot;
   return`<tr><td colspan="10" style="background:#f7f9fc"><div class="k" style="margin-bottom:6px">Nhập lần lượt từng dòng như trên hóa đơn ${esc(x.i.number||"")}: mã hàng, SL theo ĐVT kho, tiền trước thuế.</div>
@@ -2390,17 +2408,18 @@ function vpSplitRow(x){const sp=S.vpSp,it=vItems();const tot=sp.rows.reduce((a,r
    </tbody></table>
    <div class="row" style="gap:8px;margin-top:6px;align-items:center"><button class="b sm" data-a="vpSpAdd">＋ Thêm dòng</button><span class="grow k">Đã nhập ${fmt(tot)} / ${fmt(x.it.amount)} đ · ${Math.abs(rest)<=1?`<b style="color:#1a7f37">khớp tiền hóa đơn</b>`:`<b style="color:#c22">${rest>0?"còn thiếu":"vượt"} ${fmt(Math.abs(rest))} đ</b>`}</span>
    <button class="b sm" data-a="vpSpX">Hủy</button><button class="b sm p" data-a="vpSpOk">Nhập kho ${sp.rows.length} dòng</button></div></td></tr>`;}
-function vVpNhap(m){const cl=vpClosed(m),L=vpLed(),it=vItems();const ln=vpLines(m);const pend=ln.filter(x=>!x.done.length&&!x.skip);const mp=S.vpp?.cfg?.map||{};const dr=S.vpLn||{};
+function vVpNhap(m){if(S._vpLX!==S.rap&&S.vpp){S._vpLX=S.rap;setTimeout(()=>vpLearnXnt().then(n=>{if(n)toast(`Đã học ${n} mã/quy đổi từ XNT kế toán cho các hóa đơn VPP đã lưu.`);}).catch(()=>{}),0);}const cl=vpClosed(m),L=vpLed(),it=vItems();const ln=vpLines(m);const pend=ln.filter(x=>!x.done.length&&!x.skip);const mp=S.vpp?.cfg?.map||{};const dr=S.vpLn||{};
   const rows=L.nh.filter(x=>x.d.slice(0,7)===m);const nm=c=>{const v=S.byNo.get(c);return v?String(v[1]).replace(/^Cinema - (Doanh nghiep - )?/i,""):c;};
   const nn=S.vpNew||{d:mEnd(m),code:"",q:"",v:"",hd:"",ncc:""};
   return`<datalist id="vpcodes">${[...it.values()].map(x=>`<option value="${esc(x.code)}">${esc(x.name)} (${esc(x.dvt)})</option>`).join("")}</datalist>
   <div class="panel"><div class="row"><span class="ttl grow">Hóa đơn VPP/DCVS tháng ${ymLbl(m)} chờ nhập kho</span>${vpState(m)}</div>
    ${!ln.length?`<div class="empty">Tháng này chưa có hóa đơn đã xác nhận của NCC VPP/DCVS (${esc(vpVend().join(", "))}).</div>`:""}
-   ${cl&&pend.length?`<div class="k">${ln.length} dòng hóa đơn của tháng. Tháng đã chốt nên số nhập kho lấy theo sổ bên dưới.</div>`:""}
+   ${cl&&pend.length?`<div class="msg bad" style="margin-bottom:6px">${pend.length} dòng hóa đơn chưa nhập kho: ${pend.map(x=>`HĐ ${esc(x.i.number||"")} · ${esc(x.it.desc)} · ${fmt(x.it.amount)} đ`).join("; ")}.<br>${vpImpM(m)?`Tháng ${ymLbl(m)} lấy số theo file XNT kế toán nhưng file chưa có các HĐ này. Báo kế toán bổ sung, sau đó import lại XNT.`:`Tháng ${ymLbl(m)} đã khóa. Mở khóa bằng password (☰ Chức năng › Mở khóa sửa tháng này) rồi nhập kho đúng tháng hóa đơn.`}</div>`:""}
+   ${ln.some(x=>x.done[0]?.xnt)?`<div class="k" style="margin-bottom:6px">Đã có trong XNT kế toán, không nhập thêm: ${[...new Set(ln.filter(x=>x.done[0]?.xnt).map(x=>`HĐ ${esc(x.i.number||"")}`))].join(", ")}.</div>`:""}
    ${!cl&&pend.length?(()=>{const pr=pend.map(x=>Object.assign({},x,vpPend(x)));const rd=pr.filter(x=>x.ready).length;return`${rd?`<div class="row" style="margin:4px 0 8px"><button class="b sm p" data-a="vpLineAll">Nhập kho ${rd} dòng đã đủ mã và số lượng</button></div>`:""}<div class="scroll"><table class="t"><thead><tr><th>Ngày HĐ</th><th>Số HĐ</th><th>NCC</th><th>Dòng hàng trên hóa đơn</th><th class="r">SL · ĐVT trên HĐ</th><th class="r">Tiền trước thuế</th><th>Mã hàng</th><th class="r">SL nhập kho</th><th>ĐVT kho</th><th></th></tr></thead><tbody>
     ${pr.map(x=>{const sug=x.code;const sn=it.get(sug);const sg=sn?[]:vpSug(x.it.desc);const lump=!(x.it.q>0)&&!sn;
       return`<tr><td>${esc(dmy(x.i.date))}</td><td>${esc(x.i.number||"")}</td><td>${esc(nm(x.i.vendorNo))}</td><td>${esc(x.it.desc)}${x.it.q>0?"":`<div class="k" style="color:#b60">${x.i.readBy==="ocr"?"Hóa đơn đọc bằng OCR nên chưa tách được dòng hàng.":"Chưa tách được dòng hàng của hóa đơn."} Tải lại file PDF gốc ở tab Đề nghị chi để app tự tách, hoặc bấm Tách dòng để nhập theo từng dòng trên hóa đơn.</div>`}</td><td class="r">${x.it.q>0?`${vpQ(x.it.q)} ${esc(x.it.dvt||"")}`:`<span class="k">chưa đọc</span>`}</td><td class="r">${fmt(x.it.amount)}</td>
-       ${lump?`<td class="k">Tách dòng để chọn mã</td><td></td><td></td>`:`<td><input list="vpcodes" data-vpl="${esc(x.key)}.code" value="${esc(sug)}" style="width:120px" placeholder="Chọn mã">${sn?`<div class="k">${esc(sn.name)}${x.how==="gan"&&x.userCode==null?` · <b>gợi ý gần đúng, kiểm tra lại</b>`:""}</div>`:sug?`<div class="k" style="color:#c22">Không tìm thấy "${esc(sug)}"</div>`:""}${sg.length?`<div class="k">${sg.map(s=>`<button class="lnk" data-a="vpLPick" data-k="${esc(x.key)}" data-c="${esc(s.code)}">${esc(s.code)} · ${esc(s.name)} (${esc(s.dvt)})</button>`).join("<br>")}</div>`:""}</td>
+       ${lump?`<td class="k">Tách dòng để chọn mã</td><td></td><td></td>`:`<td><input list="vpcodes" data-vpl="${esc(x.key)}.code" value="${esc(sug)}" style="width:120px" placeholder="Chọn mã">${sn?`<div class="k">${esc(sn.name)}${x.userCode==null&&x.how==="gan"?` · <b>gợi ý gần đúng, kiểm tra lại</b>`:x.userCode==null&&x.how==="gia"?` · <b>theo lịch sử giá của NCC, kiểm tra lại</b>`:""}</div>`:sug?`<div class="k" style="color:#c22">Không tìm thấy "${esc(sug)}"</div>`:""}${sg.length?`<div class="k">${sg.map(s=>`<button class="lnk" data-a="vpLPick" data-k="${esc(x.key)}" data-c="${esc(s.code)}">${esc(s.code)} · ${esc(s.name)} (${esc(s.dvt)})</button>`).join("<br>")}</div>`:""}</td>
        <td class="r"><input data-vpl="${esc(x.key)}.q" data-n="1" value="${esc(x.qv)}" style="width:80px;text-align:right">${x.uw?`<div class="k" style="color:#b60;white-space:nowrap">HĐ tính ${esc(x.it.dvt)}, kho tính ${esc(sn.dvt)}</div>`:""}</td><td>${esc(sn?.dvt||"")}</td>`}
        <td style="white-space:nowrap">${cl?"":`${x.it.q>0?`<button class="b sm p" data-a="vpLine" data-k="${esc(x.key)}">Nhập kho</button>`:`<button class="b sm p" data-a="vpSplit" data-k="${esc(x.key)}">Tách dòng</button>`} <button class="b sm" data-a="vpSkip" data-k="${esc(x.key)}" title="Dòng phí vận chuyển, dịch vụ… không nhập kho">Không nhập kho</button>`}</td></tr>${S.vpSp?.key===x.key?vpSplitRow(x):""}`;}).join("")}
    </tbody></table></div>`;})():ln.length?`<div class="msg ok">Đã xử lý hết ${ln.length} dòng hóa đơn của tháng.</div>`:""}
