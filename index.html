@@ -1371,12 +1371,17 @@ async function toErr(kind,id){
     const n=Object.assign({},dn,{status:"printed"});["signedPage","signedPages","signedUrl","signedAt","signedNote","signedHash","setCheck"].forEach(k=>delete n[k]);await Store.put("dnc",dn.id,n);
     await Store.addHist({at:nowIso(),summary:`Gỡ bộ ĐNC đã ký khỏi ĐNC ${dn.ifc} tháng ${ymLbl(dn.month)}, chuyển vào bảng lỗi`});toast(`Đã gỡ bộ ĐNC đã ký khỏi ĐNC ${dn.ifc}. ĐNC về trạng thái "Đã in – chờ ký".`);return;}
   const o=S[kind].find(x=>x.id===id);if(!o)return;
-  if(kind==="inv"&&o.dncId){const dn=S.dnc.find(d=>d.id===o.dncId);if(dn){const own=dn.status==="signed"&&o.file?.url&&dn.signedUrl===o.file.url;
-      if(dn.status!=="open"&&!own){toast(`HĐ ${o.number} nằm trong ĐNC ${dn.ifc} đã ${dn.status==="printed"?"in":"ký"}. Cần xử lý ĐNC đó trước rồi mới chuyển vào bảng lỗi.`,"bad");return;}
-      const ids=(dn.invIds||[]).filter(x=>x!==id);if(ids.length)await Store.put("dnc",dn.id,Object.assign({},dn,{invIds:ids}));else await Store.del("dnc",dn.id);}}
+  let dnMsg="";
+  if(kind==="inv"&&o.dncId){const dn=S.dnc.find(d=>d.id===o.dncId);if(dn){
+      /* ĐNC đã ký: bộ scan đã ký chuyển vào bảng lỗi để tra lại; ĐNC còn hóa đơn khác thì về trạng thái mở để in lại */
+      if(dn.status==="signed"){const pg=dn.signedPages&&dn.signedPages.length?dn.signedPages:dn.signedPage?[dn.signedPage]:[];if(pg.length||dn.signedUrl)await Store.put("docs",uid(),{type:"ĐNC đã ký (gỡ khỏi ĐNC "+dn.ifc+")",month:dn.month,date:(dn.signedAt||"").slice(0,10),seller:{name:o.seller?.name||"",mst:o.seller?.mst||""},number:o.number||"",total:0,note:"Gỡ khi xóa HĐ "+(o.number||""),file:{name:"DNC-da-ky.pdf",url:dn.signedUrl||"",pages:pg},errAt:nowIso(),errFromMonth:dn.month});}
+      const ids=(dn.invIds||[]).filter(x=>x!==id);
+      if(ids.length){const n=Object.assign({},dn,{invIds:ids,status:"open"});["signedPage","signedPages","signedUrl","signedAt","signedNote","signedHash","setCheck","printedAt"].forEach(k=>delete n[k]);await Store.put("dnc",dn.id,n);dnMsg=` ĐNC ${dn.ifc} còn ${ids.length} hóa đơn, đã về trạng thái mở để in lại.`;}
+      else{await Store.del("dnc",dn.id);dnMsg=` Đã xóa ĐNC ${dn.ifc} tháng ${ymLbl(dn.month)}.`;}}}
+  if(kind==="inv"){try{dnMsg+=await cashOffInv(o);}catch(e){}}
   if(kind==="scans"&&o.linkId){const f=S.forms.find(x=>x.id===o.linkId);if(f&&f.status==="signed"&&!S.scans.some(x=>x.id!==id&&x.linkId===f.id))await Store.put("forms",f.id,Object.assign({},f,{status:"printed"}));}
   await Store.put(kind,id,Object.assign({},o,{errAt:nowIso(),errFromMonth:o.month||""}));await Store.addHist({at:nowIso(),summary:`Chuyển vào bảng lỗi: ${errName(kind,o)}`});
-  toast(`Đã chuyển ${errName(kind,o)} vào bảng lỗi.${kind==="inv"&&o.dncId?" Đã gỡ dòng khỏi ĐNC.":""}`);}
+  toast(kind==="inv"?`Đã xóa ${errName(kind,o)}, đã trừ khỏi Kinh phí rạp.${dnMsg} Khôi phục được trong Bảng lỗi.`:`Đã chuyển ${errName(kind,o)} vào bảng lỗi.`);}
 function errName(kind,o){return kind==="inv"?`HĐ ${o.number} · ${o.seller?.name||""}`:kind==="docs"?`${o.type||"chứng từ"} ${o.number||""}`:`${o.file?.name||o.type||"bản scan"}`;}
 async function fromErr(kind,id){const o=S.err[kind].find(x=>x.id===id);if(!o)return;const n=Object.assign({},o);delete n.errAt;delete n.errFromMonth;
   if(kind==="inv"){n.status="draft";delete n.dncId;n.createdAt=nowIso();}
@@ -1537,12 +1542,16 @@ function arcDetail(x){const o=x.o;const dn=x.kind==="inv"?S.dnc.find(d=>d.id===o
   const head=x.kind==="inv"?`<div class="row" style="gap:8px;flex-wrap:wrap"><b>${esc(o.seller?.name||"Chưa rõ NCC")}</b><span class="k">HĐ ${esc(o.numberRaw||o.number||"")} · ${esc(dmy(o.date))} · Tổng ${fmt(o.total)} đ</span>${dn?`<span class="pill ${ST[dn.status][1]}">ĐNC ${esc(dn.ifc)} · ${ST[dn.status][0]}</span>`:o.noDnc?`<span class="pill neu">Không ra ĐNC</span>`:""}${sc?`<span class="pill ${sc.ok?"ok":"bad"}">${sc.ok?"Bộ chứng từ đồng nhất":"Bộ chứng từ chưa đồng nhất"}</span>`:""}<span class="grow"></span>${dn?`<button class="b sm g" data-a="goDnc" data-id="${dn.id}">Mở ĐNC</button>`:""}</div>`
     :`<div class="row" style="gap:8px;flex-wrap:wrap"><b>${esc(o.type||"Chứng từ")}</b><span class="k">${esc(o.seller?.name||"")}${o.number?" · số "+esc(o.number):""} · ${esc(dmy(o.date))}${o.total?" · "+fmt(o.total)+" đ":""}</span></div>`;
   const tabs=x.kind==="inv"?`<nav class="tabs small"><button data-a="arcView" data-k="pagesX" aria-selected="${view==="pages"}">Hóa đơn PDF (${invPages.length} trang)</button>${dn?`<button data-a="arcView" data-k="dnc" aria-selected="${view==="dnc"}">Bộ ĐNC đã ký (${sgPages.length?sgPages.length+" trang":"chưa có"})</button>`:""}</nav>`:"";
-  const tools=pages.length?`<div class="row" style="margin:6px 0"><span class="ttl grow">${view==="dnc"?"Bộ ĐNC đã ký":"Hóa đơn"} · ${pages.length} trang</span><button class="b sm" data-a="pdfArc">⬇ Xuất PDF</button><button class="b sm" data-a="printArc">🖨 In</button><button class="b sm d" data-a="toErr" data-k="${view==="dnc"?"dncsig":x.kind==="inv"?"inv":o.mod==="dnc"?"scans":"docs"}" data-id="${view==="dnc"?dn.id:o.id}">⚠ Chuyển vào bảng lỗi</button>${fileUrl?`<a href="${esc(fileUrl)}" target="_blank" rel="noopener">Mở file gốc</a>`:""}</div>`:"";
+  const tools=pages.length?`<div class="row" style="margin:6px 0"><span class="ttl grow">${view==="dnc"?"Bộ ĐNC đã ký":"Hóa đơn"} · ${pages.length} trang</span><button class="b sm" data-a="pdfArc">⬇ Xuất PDF</button><button class="b sm" data-a="printArc">🖨 In</button><button class="b sm d" data-a="toErr" data-k="${view==="dnc"?"dncsig":x.kind==="inv"?"inv":o.mod==="dnc"?"scans":"docs"}" data-id="${view==="dnc"?dn.id:o.id}">${view!=="dnc"&&x.kind==="inv"?"🗑 Xóa hóa đơn":"⚠ Chuyển vào bảng lỗi"}</button>${fileUrl?`<a href="${esc(fileUrl)}" target="_blank" rel="noopener">Mở file gốc</a>`:""}</div>`:"";
   const vp=ps=>`<div class="vpages">${ps.map((p,i)=>`<figure><figcaption>Trang ${i+1}/${ps.length}${view==="pages"&&types[i]?.type?" · "+esc(PAGE[types[i].type]||""):""}</figcaption><img loading="lazy" decoding="async" src="${pimg(p)}" alt="Trang ${i+1}"></figure>`).join("")}</div>`;
   let body;
   if(view==="dnc")body=sgPages.length?vp(sgPages):`<div class="empty">ĐNC ${esc(dn.ifc)} chưa có bản scan đã ký.</div>${dn.status==="printed"?`<div class="row" style="justify-content:center"><button class="b p" data-a="signUp" data-id="${dn.id}">📎 Tải bộ ĐNC đã ký</button></div>`:""}`;
-  else body=invPages.length?vp(invPages):`<div class="empty">${esc(o.source||"Chưa có file")}: hóa đơn này nhập từ file ĐNC.xlsx nên chưa có bản scan.</div>`;
-  return head+(x.kind==="doc"&&o.type===PEND_DNC?pendSuggest(o):"")+(sc&&!sc.ok&&view==="dnc"?`<div class="msg bad" style="margin-top:6px">${sc.issues.map(z=>"• "+esc(z)).join("<br>")}</div>`:"")+tabs+tools+body;}
+  else body=invPages.length?vp(invPages):`<div class="k" style="margin:6px 0">Chưa có file hóa đơn${o.source?` · ${esc(o.source)}`:""}.</div>`;
+  if(x.kind==="inv"&&view==="pages"){const its=o.items||[];body+=`<div class="ttl" style="margin-top:10px">Dòng hàng trên hóa đơn · ${its.length} dòng</div><div class="scroll"><table class="t"><thead><tr><th>#</th><th>Dòng hàng</th><th>Kỳ chi phí</th><th>Hạng mục Kinh phí</th><th class="n">Trước VAT</th><th class="n">VAT</th></tr></thead><tbody>
+    ${its.map((it,j)=>`<tr><td>${j+1}</td><td>${esc(it.desc)}</td><td>${esc(ymLbl(itKy(o,it)||""))}</td><td>${esc(it.hm||"—")} <span class="k">${esc(hmName(it.hm)||"")}</span></td><td class="n">${fmt(it.amount)}</td><td class="n">${it.vatRate!=null?esc(it.vatRate)+"%":""}</td></tr>`).join("")}
+    <tr class="tot"><td colspan="4">Cộng</td><td class="n">${fmt(o.subtotal)}</td><td class="n">${fmt(o.vat)}</td></tr></tbody></table></div>`;}
+  const delBtn=x.kind==="inv"&&view==="pages"&&!pages.length?`<div class="row" style="margin:6px 0"><span class="grow"></span><button class="b sm d" data-a="toErr" data-k="inv" data-id="${o.id}">🗑 Xóa hóa đơn</button></div>`:"";
+  return head+(x.kind==="doc"&&o.type===PEND_DNC?pendSuggest(o):"")+(sc&&!sc.ok&&view==="dnc"?`<div class="msg bad" style="margin-top:6px">${sc.issues.map(z=>"• "+esc(z)).join("<br>")}</div>`:"")+tabs+tools+(typeof delBtn!=="undefined"?delBtn:"")+body;}
 
 /* ---------- Modal tải hóa đơn ---------- */
 function reModal(){const md=$("#modal"),y=md.scrollTop;const sp=[...md.querySelectorAll(".scroll")].map(e=>[e.scrollTop,e.scrollLeft]);renderModal();bind();md.scrollTop=y;md.querySelectorAll(".scroll").forEach((e,i)=>{if(sp[i]){e.scrollTop=sp[i][0];e.scrollLeft=sp[i][1];}});}
@@ -2103,7 +2112,7 @@ const xSer=d=>{const m=/^(\d{4})-(\d\d)-(\d\d)/.exec(d||"");return m?Math.round(
 async function readXlsx(file){if(!window.XLSX)throw new Error("Không tải được thư viện Excel.");return XLSX.read(new Uint8Array(await file.arrayBuffer()),{type:"array",cellDates:true});}
 const aoaOf=ws=>XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:null});
 /* ---------- Kho VPP & DCVS: XNT theo mẫu kế toán, kiểm đếm cuối tháng, gợi ý order, PYCMH ---------- */
-if(DEMO){window.__S=S;window.__T={cashOnInv:(...a)=>cashOnInv(...a)};}
+if(DEMO){window.__S=S;window.__T={cashOnInv:(...a)=>cashOnInv(...a),rapSeed:()=>rapSeed()};}
 const VPPM=readJson("seedVPPM")||{items:[],kho:[],nav:[]};
 const VP_NAV=["ST001","ST002","ST003","ST004","ST005","ST006","ST007"];
 const VP_GUARD=new Set(["vpOpen","vpItAdd","vpCfgSave"]);
@@ -3005,13 +3014,19 @@ async function cmSave(){const o={};document.querySelectorAll("[data-cm]").forEac
   if(DEMO){S.cmSh=o;_tplM=null;render();toast("Đã lưu CM từng rạp.");return;}try{await firebase.database().ref("ctr/_shared/cm").set(o);toast("Đã lưu CM từng rạp.");}catch(e){toast("Chưa lưu được: "+(e.message||e),"bad");}}
 
 /* ===================== Dữ liệu ban đầu theo rạp (nhúng sẵn, nạp 1 lần): Trường Chinh – sổ quỹ Petty cash, 2 HĐ Co.op không ra ĐNC ===================== */
-async function rapSeed(){const sd=((readJson("seedTRC")||{})[S.rap]);if(!sd||!S.settings||S._rsd===S.rap)return;const flag=`seed${S.rap}v${sd.ver}`;if(S.settings[flag]){S._rsd=S.rap;return;}S._rsd=S.rap;
+/* bản 2: sổ quỹ đã có (import trước khi app đọc được dòng KHĐ) thì bổ sung các khoản của file còn thiếu, không ghi đè */
+async function rapSeedCash(sd){const fl=`seed${S.rap}cash2`;if(!sd?.cash||S.settings[fl])return 0;const doc=cashDoc("petty");if(!doc||!(doc.rows||[]).length)return 0;
+  const has=r=>(doc.rows||[]).some(x=>x.amt===r.amt&&(HOK(x.desc)===HOK(r.desc)||hdNo(x.so)&&hdNo(x.so)===hdNo(r.so)));const add=sd.cash.rows.filter(r=>!has(r));
+  if(add.length){const o=Object.assign({},doc,{rows:(doc.rows||[]).concat(clone(add))});delete o.id;await Store.put("cash","petty",o);}
+  const st=clone(S.settings);st[fl]=nowIso();if(!(+((st.quyDM||{}).petty)===+(sd.quyDM?.petty||0)))st.quyDM=Object.assign({},st.quyDM||{},sd.quyDM||{});await Store.setSettings(st);
+  if(add.length){await Store.addHist({at:nowIso(),summary:`Sổ quỹ ${S.rap}: bổ sung ${add.length} khoản còn thiếu so với file Petty cash (${add.map(r=>r.desc+" "+fmt(r.amt)).join("; ")})`});toast(`Sổ quỹ: đã bổ sung ${add.length} khoản còn thiếu so với file Petty cash: ${add.map(r=>r.desc+" "+fmt(r.amt)+" đ").join("; ")}.`);}return add.length;}
+async function rapSeed(){const sd=((readJson("seedTRC")||{})[S.rap]);if(!sd||!S.settings||S._rsd===S.rap)return;const flag=`seed${S.rap}v${sd.ver}`;if(S.settings[flag]){S._rsd=S.rap;try{await rapSeedCash(sd);}catch(e){}return;}S._rsd=S.rap;
   try{const st=clone(S.settings);st.templates=st.templates||{};let nt=0;Object.entries(sd.tpl||{}).forEach(([m,t])=>{if(!st.templates[m]){st.templates[m]=clone(t);nt++;}});
     st.quyDM=Object.assign({},st.quyDM||{},sd.quyDM||{});st[flag]=nowIso();
     const add=(sd.inv||[]).filter(i=>!S.inv.some(x=>x.status==="confirmed"&&String(x.seller?.mst||"")===i.seller.mst&&hdNo(x.number)===hdNo(i.number)));
     if(add.length)await Store.putMany("inv",add.map(i=>clone(i)));
     let nc=0;if(sd.cash){const doc=cashDoc("petty");if(!doc||!(doc.rows||[]).length||(doc.importedAt||"")<(sd.cash.importedAt||"")){const keep=cashKeep("petty",sd.cash.rows);await Store.put("cash","petty",Object.assign(clone(sd.cash),{rows:sd.cash.rows.concat(keep)}));nc=sd.cash.rows.length;}}
-    await Store.setSettings(st);
+    st[`seed${S.rap}cash2`]=nowIso();await Store.setSettings(st);
     await Store.addHist({at:nowIso(),summary:`Nạp dữ liệu ban đầu ${S.rap}: ${add.length} HĐ không ra ĐNC, sổ quỹ ${nc} khoản, định mức quỹ rạp ${fmt(sd.quyDM?.petty||0)}`});
     toast(`Đã nạp dữ liệu ${S.settings?.tenRap||S.rap}: ${add.length} hóa đơn Co.op vào Kinh phí rạp, sổ quỹ ${nc} khoản, định mức quỹ ${fmt(sd.quyDM?.petty||0)} đ.`);render();}
   catch(e){S._rsd=null;toast("Chưa nạp được dữ liệu ban đầu: "+(e.message||e),"bad");}}
@@ -3044,6 +3059,9 @@ const hdNo=s=>String(s||"").split("|").pop().replace(/\D/g,"").replace(/^0+/,"")
 function cashKeep(q,fileRows){const fs=new Set(fileRows.map(r=>hdNo(r.so)).filter(Boolean));
   return(cashDoc(q)?.rows||[]).filter(r=>r.src==="app"&&!fs.has(hdNo(r.so))&&!fileRows.some(f=>f.noInv&&f.amt===r.amt&&(f.mst&&f.mst===r.mst||HOK(f.vname)===HOK(r.vname)))).map(r=>Object.assign({},r,{notInFile:true}));}
 /* Hóa đơn xác nhận: (1) gắn vào khoản KHĐ cùng NCC + cùng số tiền; (2) TK thụ hưởng là CM rạp mình → ghi vào quỹ rạp chờ hoàn */
+/* Xóa hóa đơn: bỏ khoản app tự ghi từ HĐ này khỏi sổ quỹ; khoản KHĐ đã gắn HĐ này trả về "Chưa có HĐ" */
+async function cashOffInv(i){const doc=cashDoc("petty");if(!doc)return"";let ch=0;const rows=[];(doc.rows||[]).forEach(r=>{if(r.invId!==i.id){rows.push(r);return;}ch++;if(r.src!=="app")rows.push(Object.assign({},r,{invId:null,noInv:true,so:"KHĐ"}));});
+  if(!ch)return"";const o=Object.assign({},doc,{rows});delete o.id;await Store.put("cash","petty",o);return" Đã cập nhật sổ quỹ.";}
 async function cashOnInv(i){const doc=cashDoc("petty");const rows=clone(doc?.rows||[]);const so=`${i.serial||""}|${i.number||""}`;const mst=String(i.seller?.mst||"");let ch="";
   if(rows.some(r=>hdNo(r.so)&&hdNo(r.so)===hdNo(i.number)&&(!r.mst||!mst||r.mst===mst)))return"";
   const k=rows.findIndex(r=>r.noInv&&r.st==="pending"&&Math.abs(r.amt-(+i.total||0))<=1&&(r.mst&&r.mst===mst||HOK(r.vname)&&HOK(r.vname)===HOK(i.seller?.name)));
@@ -3415,7 +3433,7 @@ document.addEventListener("click",async e=>{const b0=e.target.closest("[data-a]"
   else if(a==="openScan"){const m=curYM();S.scanEdit={mod:b.dataset.k,type:SCAN_TYPES[b.dataset.k][0],month:m,date:today().startsWith(m)?today():"",linkId:"",note:"",ncc:""};render();}
   else if(a==="closeScan"){S.scanEdit=null;render();}
   else if(a==="selScan"){S.selScan=id;S.arcPage=0;render();}
-  else if(a==="toErr"){const k=b.dataset.k;if(S.arm==="err"+id){S.arm=null;await toErr(k,id);if(S.selArc===id)S.selArc=null;if(k==="dncsig")S.arcView="pages";render();}else{S.arm="err"+id;b.textContent="Bấm lần nữa để chuyển";setTimeout(()=>{if(S.arm==="err"+id){S.arm=null;render();}},4000);}}
+  else if(a==="toErr"){const k=b.dataset.k;if(S.arm==="err"+id){S.arm=null;await toErr(k,id);if(S.selArc===id)S.selArc=null;if(k==="dncsig")S.arcView="pages";render();}else{S.arm="err"+id;b.textContent=b.dataset.k==="inv"?"Bấm lần nữa để xóa":"Bấm lần nữa để chuyển";setTimeout(()=>{if(S.arm==="err"+id){S.arm=null;render();}},4000);}}
   else if(a==="errTab"){S.errView["_"+b.dataset.k]=!!b.dataset.v;render();}
   else if(a==="errBack"){await fromErr(b.dataset.k,id);render();}
   else if(a==="errPw"){S.errView[b.dataset.k]="";render();setTimeout(()=>{const i=document.querySelector(`[data-errpw="${CSS.escape(b.dataset.k)}"]`);if(i)i.focus();},0);}
