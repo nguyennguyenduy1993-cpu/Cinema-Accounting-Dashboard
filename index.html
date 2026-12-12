@@ -304,8 +304,8 @@ function classify(t){const n=norm(t);const head=n.slice(0,700);
   if(/th[a-z]ng\s*b[a-z]o/.test(head)&&/thanh\s*to[a-z]n|tien\s*thue/.test(n))return"thong_bao";
   if(/phi[a-z]u\s*nh[a-z]p\s*kho/.test(n))return"phieu_nhap_kho";
   return"khac";}
-const PROVIDERS=["0100109106","0105987432","0101360697","0106026495","0312303803"];
-function msts(t){const n=norm(t),out=[];const re=/(m[a-z]{1,2}\s*s[a-z0-9]{1,2}\s*thu[a-z]|tax\s*c[a-z]{2,3}|mst)[^0-9]{0,40}?((?:\d ){9,12}\d(?:-\d{3})?(?![ ]?\d)|[0-9o][0-9o ]{8,13}[0-9](?:-\d{3})?)/g;let m;
+const PROVIDERS=["0101300842","0100109106","0105987432","0101360697","0106026495","0312303803"];
+function msts(t){const n=norm(t),out=[];const re=/(m[a-z]{1,2}\s*s[a-z0-9]{0,2}\s*thu[a-z]?|tax\s*c[a-z]{2,3}|mst)[^0-9]{0,40}?((?:\d ){9,12}\d(?:-\d{3})?(?![ ]?\d)|[0-9o][0-9o ]{8,13}[0-9](?:-\d{3})?)/g;let m;
   while((m=re.exec(n))){const v=m[2].replace(/\s/g,"").replace(/o/g,"0");if(v.length>=10&&v.length<=14&&!out.includes(v)&&!PROVIDERS.includes(v.replace(/-.*/,"")))out.push(v);}return out;}
 function moneys(line){return(line.match(MONEY)||[]).map(toNum);}
 function lastMoney(line){const a=moneys(line);return a.length?a[a.length-1]:0;}
@@ -325,7 +325,7 @@ function wordsTotal(t){const L=t.split(/\n/);for(let i=0;i<L.length;i++){const n
     let x=m[2];if(!/\bdong\b/.test(x))x+=" "+norm(L[i+1]||"");const v=wordsNum(x);if(v)return v;}return 0;}
 function triples(t){const am=[...new Set((t.match(/\d{1,3}(?:[.,]\d{3}){1,4}(?![.,]?\d)/g)||[]).map(toNum).filter(x=>x>=1000))].sort((a,b)=>b-a);const out=[];
   for(const c of am)for(const a of am){if(a>=c)continue;const b=c-a;if(am.includes(b)&&[5,8,10].some(r=>Math.abs(a*r/100-b)<=2))out.push([a,b,c]);}return out;}
-function fixSerial(s){s=String(s||"").toUpperCase();if(/^\d[0OC]\d\d[A-Z]{2,3}$/.test(s))s=s[0]+"C"+s.slice(2);return/^\dC\d\d[A-Z]{2,3}$/.test(s)?s:"";}
+function fixSerial(s){s=String(s||"").toUpperCase();if(/^[IL][CK]\d\d[A-Z]{2,3}$/.test(s))s="1"+s.slice(1);if(/^\d[0OC]\d\d[A-Z]{2,3}$/.test(s))s=s[0]+"C"+s.slice(2);return/^\d[CK]\d\d[A-Z]{2,3}$/.test(s)?s:"";}
 /* Chốt số tiền: ưu tiên Bằng chữ → ĐNC đi kèm → số trên hóa đơn; chỉ nhận khi có ít nhất 2 nguồn/2 con số độc lập khớp nhau */
 /* Nội dung dòng trên ĐNC (đi trước "HĐ: số") để làm diễn giải khi không đọc được dòng hàng trên hóa đơn */
 function dncDesc(dt,num){const L=dt.split(/\n/);const hs=L.map((l,k)=>[k,(norm(l).match(/\bh[a-z]\s*[:.;]\s*0*(\d{3,})/)||[])[1]]).filter(x=>x[1]);let i=-1;const m=num&&hs.find(x=>x[1]===String(num).replace(/^0+/,""));if(m)i=m[0];else if(hs.length===1)i=hs[0][0];if(i<0)return"";const out=[];
@@ -366,17 +366,18 @@ function parse(pageTexts,nth){
   if(ip<0)return res;
   const t=pageTexts[ip],n=norm(t),lines=t.split(/\n/);res.text=t;
   const ms=msts(t).filter(x=>x.replace(/-.*/,"")!==BUYER_MST);res.mst=ms[0]||"";
-  let m=n.match(/k[a-z]{0,2}\s*[a-z]{0,2}i[a-z]{1,3}u?\s*(?:\([^)]*\)?\s*)?[:.]?\s*([0-9][a-z0-9]{5,6})\b/)||n.match(/\b(\d[c0o]\d\d[a-z]{2,3})\b/);res.serial=fixSerial(m&&m[1]);
+  let m=n.match(/k[a-z]{0,2}\s*[a-z]{0,2}i[a-z]{1,3}u?\s*(?:\([^)]*\)?\s*)?[:.]?\s*([0-9][a-z0-9]{5,6})\b/)||n.match(/k['`]?\s*hi[a-z]{0,2}u?\s*[:.]\s*([0-9il][a-z0-9]{5,6})\b/)||n.match(/\b(\d[c0o]\d\d[a-z]{2,3})\b/);res.serial=fixSerial(m&&m[1]);
   m=n.match(/(?:inv\w*\s*no\.?\)?|\(no[)t]?\s*[:.]?|s[a-z0-9]{1,2}\s*h[a-z]{1,3}\s*d[a-z]{1,3}n?[a-z]?\}?\s*[:.]?)\s*[:.|]?\s*(\d{3,10})\b/);
   res.numberRaw=m?m[1]:"";
   /* "Số (No.): 978" bị đọc lệch ngoặc: lấy dòng bắt đầu bằng "Số" ở phần đầu hóa đơn, kết thúc bằng 1–8 chữ số */
-  if(!res.numberRaw){const top=lines.slice(0,Math.max(8,lines.findIndex(l=>/nguoi mua|buyer/.test(norm(l)))));for(const l of top){const mm=norm(l).match(/(?:^|\s)s[o0][^a-z0-9\n]{0,4}[^\n\d]{0,12}[:.)]\s*0*(\d{1,8})\s*$/);if(mm){res.numberRaw=mm[1];res.numberFrom="dòng Số";break;}}}
+  if(!res.numberRaw){const bi=lines.findIndex(l=>/nguoi mua|buyer|mua hang|ten don vi/.test(norm(l)));const top=lines.slice(0,bi>=0?Math.max(8,bi):15);for(const l of top){const mm=norm(l).match(/(?:^|\s)s[o0][^a-z0-9\n]{0,4}[^\n\d]{0,12}[:.)]\s*0*(\d{1,8})\s*$/);if(mm){res.numberRaw=mm[1];res.numberFrom="dòng Số";break;}}
+    if(!res.numberRaw)for(const l of top){const mm=norm(l).match(/\bs[o0]\s*(?:\(no\.?\))?\s*:\s*0*(\d{3,8})\s*$/);if(mm&&!/tai\s*kho|tham\s*kh|cccd|ho\s*chi/.test(norm(l).slice(0,norm(l).lastIndexOf(mm[0])).slice(-14))){res.numberRaw=mm[1];res.numberFrom="dòng Số";break;}}}
   if(!res.numberRaw&&ivs.length===1){const ip2=types.indexOf("de_nghi_chi");if(ip2>=0){const mm=norm(pageTexts[ip2]).match(/\bh[a-z]\s*[:.;]\s*(\d{3,10})/);if(mm){res.numberRaw=mm[1];res.numberFrom="ĐNC";}}}
   {const ip2=types.indexOf("de_nghi_chi");if(ip2>=0){const ns=[...norm(pageTexts[ip2]).matchAll(/\bh[a-z]\s*[:.;]\s*(\d{3,10})/g)].map(m=>m[1].replace(/^0+(?=\d)/,""));if(ns.length){res.dncNumber=ns[0];res.dncNums=ns;}}}
   res.number=res.numberRaw.replace(/^0+(?=\d)/,"");
   m=n.match(/ngay\s*(?:[^\s\d]\S{0,11}\s*)?(\d{1,2})\s*thang\s*(?:[^\s\d]\S{0,11}\s*)?(\d{1,2})\s*n[a-z]{1,2}m?\}?\s*(?:[^\s\d]\S{0,11}\s*)?(20\d{2})/)||n.match(/\(d\w{2,4}[,)]?\s*(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(20\d{2})/)||n.match(/ky\s*ngay\s*[:]?\s*(\d{1,2})[\/-](\d{1,2})[\/-](20\d{2})/)||n.match(/ngay\s*[:]\s*(\d{1,2})[\/-](\d{1,2})[\/-](20\d{2})/);
   res.date=m?`${m[3]}-${String(m[2]).padStart(2,"0")}-${String(m[1]).padStart(2,"0")}`:"";
-  const totL=findLine(lines,/t[a-z]ng\s*c[a-z]ng\s*ti[a-z]n\s*th[a-z]nh|t[a-z]ng\W{0,2}c[a-z]{1,2}ng\s*ti[a-z]n\s*th|total\W{0,2}pay|totalipay|grand\s*tot|t[a-z]ng\s*c[a-z]ng\s*\(|tong\s*tien\s*thanh\s*toan|thanh\s*toan\s*\(total|tien\s*thanh\s*toan\s*da\s*co/,/bang\s*ch|in\s*words/);
+  const totL=findLine(lines,/t[a-z]ng\s*c[a-z]ng\s*ti[a-z]n\s*th[a-z]nh|t[a-z]ng\W{0,2}c[a-z]{1,2}ng\s*ti[a-z]n\s*th|total\W{0,2}pay|totalipay|grand\s*tot|t[a-z]ng\s*c[a-z]ng\s*\(|t[a-z]{0,2}ng\s*ti[a-z]{0,2}n\s*thanh\s*toan|thanh\s*toan\s*\(total|tien\s*thanh\s*toan\s*da\s*co/,/bang\s*ch|in\s*words/);
   const tm=totL?moneys(totL):[];
   if(tm.length>=3){res.subtotal=tm[tm.length-3];res.vat=tm[tm.length-2];res.total=tm[tm.length-1];}
   else{res.total=tm.length?tm[tm.length-1]:0;
@@ -802,7 +803,7 @@ async function pdfPage(pdf,i,scale){const pg=await pdf.getPage(i);const v=pg.get
    chỉ quét kỹ trang hóa đơn GTGT và trang ĐNC (các trang khác không dùng để lấy số liệu). */
 async function pdf6Text(ab){const L6=await window.PDF6;if(!L6)return[];const out=[];
   try{const d=await L6.getDocument({data:new Uint8Array(ab.slice(0))}).promise;for(let i=1;i<=Math.min(d.numPages,12);i++){try{out.push(tcLines(await (await d.getPage(i)).getTextContent()));}catch(e){out.push("");}}}catch(e){}return out;}
-async function readPages(file,step){_ocrMsg=step;
+async function readPages(file,step,force){_ocrMsg=step;
   if(file.type.startsWith("image/")){const c=await imgCanvas(file);step("Đang quét chữ…");
     const cropNo=async()=>{const t=document.createElement("canvas");t.width=Math.round(c.width*.5);t.height=Math.round(c.height*.32);t.getContext("2d").drawImage(c,c.width-t.width,0,t.width,t.height,0,0,t.width,t.height);return ocrText(t,"6");};
     const cropAmt=async()=>{const t=document.createElement("canvas");t.width=c.width;t.height=Math.round(c.height*.6);t.getContext("2d").drawImage(c,0,c.height-t.height,c.width,t.height,0,0,c.width,t.height);return ocrText(t,"6");};
@@ -813,7 +814,7 @@ async function readPages(file,step){_ocrMsg=step;
   let pdf=d6||await D3();const n=Math.min(pdf.numPages,12);const P=[];const len=t=>String(t||"").replace(/\s/g,"").length;
   for(let i=1;i<=n;i++){step(`Đang mở trang ${i}/${n}…`);let txt="";try{txt=tcLines(await (await pdf.getPage(i)).getTextContent());}catch(e){}
     if(len(txt)<=150&&pdf!==(await D3())){try{txt=tcLines(await (await (await D3()).getPage(i)).getTextContent());}catch(e){}}
-    const ok=len(txt)>150;const c=await pdfPage(ok?pdf:await D3(),i,ok?1.25:1.8);P.push({i,c,txt:ok?txt:"",quick:"",full:""});}
+    const ok=!force&&len(txt)>150;const c=await pdfPage(ok?pdf:await D3(),i,ok?1.25:1.8);P.push({i,c,txt:ok?txt:"",quick:"",full:""});}
   const scan=P.filter(p=>!p.txt);if(scan.length)pdf=await D3();
   if(scan.length){
     if(n===1){step("Đang quét chữ…");P[0].full=await ocrText(await pdfPage(pdf,1,2.6));}
@@ -963,7 +964,7 @@ async function processItem(q){
     if(same&&!vre)return skip(q,"Trùng",`File này đã tải lên trước đây (${same.number?"HĐ "+same.number:same.type} ngày ${dmy(same.date)}, tháng ${ymLbl(same.month||"")}). Không đọc lại.`,{k:S.inv.includes(same)?"inv":"docs",id:same.id});
     if(hash&&S.queue.some(x=>x!==q&&x.hash===hash))return skip(q,"Trùng","File bị chọn hai lần trong lượt này.");
     q.hash=hash;step(olds.length?"Đang quét lại (thay bản nháp cũ)…":"Đang mở file…");
-    let texts,thumbs,cropNo,cropAmt,layer=[];try{({texts,thumbs,cropNo,cropAmt,layer=[]}=await readPages(q.file,step));}catch(e){const m=String(e.message||e);if(/Tesseract|tesseract|jsdelivr/.test(m))return skip(q,"Không đọc",DEMO?"Bản xem trước trong Claude không tải được bộ quét chữ (OCR). Trên Vercel file này được quét tự động.":"Không chạy được bộ quét chữ: "+m);return skip(q,"Lỗi","File lỗi, không mở được: "+m);}
+    let texts,thumbs,cropNo,cropAmt,layer=[];try{({texts,thumbs,cropNo,cropAmt,layer=[]}=await readPages(q.file,step,q.forceOcr));}catch(e){const m=String(e.message||e);if(/Tesseract|tesseract|jsdelivr/.test(m))return skip(q,"Không đọc",DEMO?"Bản xem trước trong Claude không tải được bộ quét chữ (OCR). Trên Vercel file này được quét tự động.":"Không chạy được bộ quét chữ: "+m);return skip(q,"Lỗi","File lỗi, không mở được: "+m);}
     const r0=OCRP.parse(texts);if(!r0.ok)return nonInvoice(q,r0,texts,thumbs,hash);
     if((r0.pages||[]).some(p=>p.type==="de_nghi_chi")){const done=await signedSet(q,r0,texts,thumbs,hash);if(done)return;}
     /* mỗi trang hóa đơn GTGT là 1 hóa đơn (trang nối tiếp cùng số HĐ thì gộp) */
@@ -976,11 +977,17 @@ async function processItem(q){
     const d=built[0];
     if(q.refresh)return vpRefresh(q,d);
     const miss=[!d.seller.mst&&"MST",!d.number&&"số hóa đơn",!d.total&&!d.amtBad&&"tổng tiền"].filter(Boolean);
+    /* lớp chữ có sẵn trong PDF (máy scan tự nhận chữ) đọc sai: bỏ lớp chữ, quét OCR lại toàn bộ trang */
+    if(miss.length&&layer.some(Boolean)&&!q.forceOcr){q.forceOcr=true;step("Lớp chữ trong file đọc không ra, đang quét lại từng trang…");return processItem(q);}
     if(miss.length)return skip(q,"Lỗi",`Hóa đơn mờ hoặc lỗi, không đọc được ${miss.join(", ")}. Scan lại rõ hơn rồi tải lên.`);
-    const isDup=x=>S.inv.find(i=>i.seller?.mst===x.seller.mst&&String(i.number)===String(x.number)&&String(i.serial||"")===String(x.serial||""));
+    const isDup=x=>S.inv.find(i=>i.seller?.mst===x.seller.mst&&String(i.number)===String(x.number)&&(!i.serial||!x.serial||String(i.serial)===String(x.serial)));
     const xm=S.inv.find(i=>i.status==="draft"&&i.xmlOnly&&i.seller?.mst===d.seller.mst&&String(i.number)===String(d.number));
     const dup=!xm&&isDup(d);
     if(dup&&dup.status==="confirmed"&&vpIsVend(dup)&&(dup.items||[]).some(x=>!(x.q>0))&&(d.items||[]).some(x=>x.q>0)){q.refresh=dup;return vpRefresh(q,d);}
+    /* HĐ đã có trên app nhưng chưa có file (nạp sẵn / nhập tay): gắn file vào, giữ nguyên số liệu đã chốt */
+    if(dup&&!(dup.file?.pages||[]).length&&!dup.file?.url){step("Đang lưu file gốc…");const file={name:q.name,url:await storeFile(q.file,(dup.date||d.date||"chua-ro").slice(0,7)+"/hoa-don"),pages:thumbs};
+      const o=Object.assign({},dup,{file,fileHash:hash,serial:dup.serial||d.serial||""});delete o.id;await Store.put("inv",dup.id,o);
+      const diff=d.total&&Math.abs((dup.total||0)-d.total)>1;await skip(q,diff?"Lỗi":"Đã lưu",`Gắn file vào HĐ ${dup.number} (${dup.seller?.name||""}) đã có trên app${diff?`. Lưu ý: file ghi tổng ${fmt(d.total)} đ, trên app đang ${fmt(dup.total)} đ, mở hóa đơn kiểm tra lại`:`, số tiền khớp ${fmt(dup.total)} đ`}.`,{k:"inv",id:dup.id});S.queue=S.queue.filter(x=>x!==q);render();return;}
     if(dup)return skip(q,"Trùng",`Trùng HĐ ${d.serial} ${d.number} (${d.seller.name}) đã ${dup.status==="confirmed"?"lưu ở tháng "+ymLbl(dup.month||""):"có bản nháp chờ xác nhận"}. Không tạo thêm.`,{k:"inv",id:dup.id});
     step("Đang lưu file gốc…");
     const file={name:q.name,url:await storeFile(q.file,(d.date||"chua-ro").slice(0,7)+"/hoa-don"),pages:thumbs};const id=uid();const gid=S.joinGid||id;
@@ -1367,21 +1374,27 @@ function splitErr(){(S.docs||[]).forEach(d=>{if(d.type==="ĐNC đã ký (chưa k
 const ERR_PWD="0000";
 async function toErr(kind,id){
   if(kind==="dncsig"){const dn=S.dnc.find(d=>d.id===id);if(!dn)return;const pg=dn.signedPages&&dn.signedPages.length?dn.signedPages:dn.signedPage?[dn.signedPage]:[];
-    await Store.put("docs",uid(),{type:"ĐNC đã ký (gỡ khỏi ĐNC "+dn.ifc+")",month:dn.month,date:(dn.signedAt||"").slice(0,10),seller:{name:"",mst:""},number:"",total:0,note:"Gỡ khỏi ĐNC "+dn.ifc,file:{name:"DNC-da-ky.pdf",url:dn.signedUrl||"",pages:pg},errAt:nowIso(),errFromMonth:dn.month});
-    const n=Object.assign({},dn,{status:"printed"});["signedPage","signedPages","signedUrl","signedAt","signedNote","signedHash","setCheck"].forEach(k=>delete n[k]);await Store.put("dnc",dn.id,n);
-    await Store.addHist({at:nowIso(),summary:`Gỡ bộ ĐNC đã ký khỏi ĐNC ${dn.ifc} tháng ${ymLbl(dn.month)}, chuyển vào bảng lỗi`});toast(`Đã gỡ bộ ĐNC đã ký khỏi ĐNC ${dn.ifc}. ĐNC về trạng thái "Đã in – chờ ký".`);return;}
+    const n=Object.assign({},dn,{status:"printed"});["signedPage","signedPages","signedUrl","signedAt","signedNote","signedHash","setCheck"].forEach(k=>delete n[k]);await Store.put("dnc",dn.id,n);await purgeFiles(dn.signedUrl||"",pg,null);
+    await Store.addHist({at:nowIso(),summary:`Xóa bộ ĐNC đã ký của ĐNC ${dn.ifc} tháng ${ymLbl(dn.month)}`});toast(`Đã xóa bộ ĐNC đã ký của ĐNC ${dn.ifc}. ĐNC về trạng thái "Đã in – chờ ký".`);return;}
   const o=S[kind].find(x=>x.id===id);if(!o)return;
   let dnMsg="";
   if(kind==="inv"&&o.dncId){const dn=S.dnc.find(d=>d.id===o.dncId);if(dn){
-      /* ĐNC đã ký: bộ scan đã ký chuyển vào bảng lỗi để tra lại; ĐNC còn hóa đơn khác thì về trạng thái mở để in lại */
-      if(dn.status==="signed"){const pg=dn.signedPages&&dn.signedPages.length?dn.signedPages:dn.signedPage?[dn.signedPage]:[];if(pg.length||dn.signedUrl)await Store.put("docs",uid(),{type:"ĐNC đã ký (gỡ khỏi ĐNC "+dn.ifc+")",month:dn.month,date:(dn.signedAt||"").slice(0,10),seller:{name:o.seller?.name||"",mst:o.seller?.mst||""},number:o.number||"",total:0,note:"Gỡ khi xóa HĐ "+(o.number||""),file:{name:"DNC-da-ky.pdf",url:dn.signedUrl||"",pages:pg},errAt:nowIso(),errFromMonth:dn.month});}
+      /* ĐNC đã ký: bộ scan đã ký không còn đúng nữa nên xóa theo; ĐNC còn hóa đơn khác thì về trạng thái mở để in lại */
+      const sgPg=dn.status==="signed"?(dn.signedPages&&dn.signedPages.length?dn.signedPages:dn.signedPage?[dn.signedPage]:[]):[],sgUrl=dn.status==="signed"?dn.signedUrl||"":"";
       const ids=(dn.invIds||[]).filter(x=>x!==id);
       if(ids.length){const n=Object.assign({},dn,{invIds:ids,status:"open"});["signedPage","signedPages","signedUrl","signedAt","signedNote","signedHash","setCheck","printedAt"].forEach(k=>delete n[k]);await Store.put("dnc",dn.id,n);dnMsg=` ĐNC ${dn.ifc} còn ${ids.length} hóa đơn, đã về trạng thái mở để in lại.`;}
-      else{await Store.del("dnc",dn.id);dnMsg=` Đã xóa ĐNC ${dn.ifc} tháng ${ymLbl(dn.month)}.`;}}}
+      else{await Store.del("dnc",dn.id);dnMsg=` Đã xóa ĐNC ${dn.ifc} tháng ${ymLbl(dn.month)}.`;}
+      if(sgPg.length||sgUrl)await purgeFiles(sgUrl,sgPg,null);}}
   if(kind==="inv"){try{dnMsg+=await cashOffInv(o);}catch(e){}}
   if(kind==="scans"&&o.linkId){const f=S.forms.find(x=>x.id===o.linkId);if(f&&f.status==="signed"&&!S.scans.some(x=>x.id!==id&&x.linkId===f.id))await Store.put("forms",f.id,Object.assign({},f,{status:"printed"}));}
+  /* nhóm ĐNC (hóa đơn, chứng từ lưu trữ, bản scan ĐNC): xóa hẳn, không qua bảng lỗi */
+  if(kind==="inv"||kind==="docs"||(kind==="scans"&&modOf(o)==="dnc")){await Store.del(kind,id);await purgeFiles(o.file?.url||"",o.file?.pages||[],id);await Store.addHist({at:nowIso(),summary:`Xóa ${errName(kind,o)}`});
+    toast(kind==="inv"?`Đã xóa ${errName(kind,o)}, đã trừ khỏi Kinh phí rạp.${dnMsg}`:`Đã xóa ${errName(kind,o)}.`);return;}
   await Store.put(kind,id,Object.assign({},o,{errAt:nowIso(),errFromMonth:o.month||""}));await Store.addHist({at:nowIso(),summary:`Chuyển vào bảng lỗi: ${errName(kind,o)}`});
-  toast(kind==="inv"?`Đã xóa ${errName(kind,o)}, đã trừ khỏi Kinh phí rạp.${dnMsg} Khôi phục được trong Bảng lỗi.`:`Đã chuyển ${errName(kind,o)} vào bảng lỗi.`);}
+  toast(`Đã chuyển ${errName(kind,o)} vào bảng lỗi.`);}
+/* Xóa file gốc / ảnh trang trên Firebase khi không còn chứng từ nào dùng tới */
+async function purgeFiles(url,pages,exceptId){if(DEMO||!S.fb)return;const used=v=>[...S.inv,...S.docs,...S.scans,...S.err.inv,...S.err.docs,...S.err.scans].some(x=>x.id!==exceptId&&(x.file?.url===v||(x.file?.pages||[]).includes(v)))||S.dnc.some(d=>d.signedUrl===v||(d.signedPages||[]).includes(v)||d.signedPage===v);
+  if(String(url).startsWith("fb:")&&!used(url))await S.fb.child("files/"+url.slice(3)).remove().catch(()=>{});for(const pg of pages||[])if(String(pg).startsWith("img:")&&!used(pg))await S.fb.child("img/"+pg.slice(4)).remove().catch(()=>{});}
 function errName(kind,o){return kind==="inv"?`HĐ ${o.number} · ${o.seller?.name||""}`:kind==="docs"?`${o.type||"chứng từ"} ${o.number||""}`:`${o.file?.name||o.type||"bản scan"}`;}
 async function fromErr(kind,id){const o=S.err[kind].find(x=>x.id===id);if(!o)return;const n=Object.assign({},o);delete n.errAt;delete n.errFromMonth;
   if(kind==="inv"){n.status="draft";delete n.dncId;n.createdAt=nowIso();}
@@ -1512,7 +1525,7 @@ const NO_NCC="Chưa rõ nhà cung cấp";
 function arcGroups(list){const g=new Map();list.forEach(x=>{const k=(x.o.seller?.name||"").trim()||NO_NCC;if(!g.has(k))g.set(k,[]);g.get(k).push(x);});
   return[...g.entries()].sort((a,b)=>a[0]===NO_NCC?1:b[0]===NO_NCC?-1:a[0].localeCompare(b[0],"vi"));}
 function vArchive(){
-  const ne=errList(["dnc"]).length;if(S.errView._dnc)return errTabs("dnc",ne)+vErr(["dnc"]);
+  S.errView._dnc=false;
   const m=curYM();const list=arcItems(m);if(S.arch.trim())arcGroups(list).forEach(([g])=>S.arcOpen.add(g));
   if(!list.some(x=>x.o.id===S.selArc)){S.selArc=null;S.arcPage=0;S.arcView="pages";}
   const tot=list.filter(x=>x.kind==="inv").reduce((a,x)=>[a[0]+x.o.subtotal,a[1]+x.o.total],[0,0]);
@@ -1524,7 +1537,7 @@ function vArchive(){
      <div class="k">${x.kind==="inv"?`HĐ ${esc(o.serial)} ${esc(o.numberRaw||o.number)} · ${esc(dmy(o.date))} · ${esc(o.cat)}`:`${esc(o.number)} · ${esc(dmy(o.date))}`}</div>
      <div class="row"><span class="num grow">${o.total?`<b>${fmt(o.total)}</b> đ`:`<span class="k">${esc(o.note||"")}</span>`}</span>${o.file?.pages?.length?`<span class="k">${o.file.pages.length} trang</span>`:`<span class="k">${esc(o.source||"")}</span>`}</div></div>`}).join(""))+`</div>`}).join(""):`<div class="empty">Chưa có chứng từ trong tháng này.</div>`}</div></div>`;
   const cur=list.find(x=>x.o.id===S.selArc);
-  return errTabs("dnc",ne)+`<div class="split">${left}<div class="panel">${cur?arcDetail(cur):`<div class="empty">Chưa chọn nhà cung cấp.</div>`}</div></div><input type="file" id="signFile" accept="application/pdf,image/*" hidden>`;}
+  return`<div class="split">${left}<div class="panel">${cur?arcDetail(cur):`<div class="empty">Chưa chọn nhà cung cấp.</div>`}</div></div><input type="file" id="signFile" accept="application/pdf,image/*" hidden>`;}
 function pendSuggest(o){const nums=(o.dncNums||[]).map(String),money=o.dncMoney||[];const dTot=d=>dncInvs(d).reduce((a,i)=>a+(+i.total||0),0);
   const mAdj=m=>{if(!m||!o.month)return false;const f=v=>+v.slice(0,4)*12+ +v.slice(5,7);return Math.abs(f(m)-f(o.month))<=1;};
   const sc=S.dnc.filter(d=>d.status!=="signed").map(d=>{const iv=dncInvs(d);let n=0;const why=[];
@@ -1542,7 +1555,7 @@ function arcDetail(x){const o=x.o;const dn=x.kind==="inv"?S.dnc.find(d=>d.id===o
   const head=x.kind==="inv"?`<div class="row" style="gap:8px;flex-wrap:wrap"><b>${esc(o.seller?.name||"Chưa rõ NCC")}</b><span class="k">HĐ ${esc(o.numberRaw||o.number||"")} · ${esc(dmy(o.date))} · Tổng ${fmt(o.total)} đ</span>${dn?`<span class="pill ${ST[dn.status][1]}">ĐNC ${esc(dn.ifc)} · ${ST[dn.status][0]}</span>`:o.noDnc?`<span class="pill neu">Không ra ĐNC</span>`:""}${sc?`<span class="pill ${sc.ok?"ok":"bad"}">${sc.ok?"Bộ chứng từ đồng nhất":"Bộ chứng từ chưa đồng nhất"}</span>`:""}<span class="grow"></span>${dn?`<button class="b sm g" data-a="goDnc" data-id="${dn.id}">Mở ĐNC</button>`:""}</div>`
     :`<div class="row" style="gap:8px;flex-wrap:wrap"><b>${esc(o.type||"Chứng từ")}</b><span class="k">${esc(o.seller?.name||"")}${o.number?" · số "+esc(o.number):""} · ${esc(dmy(o.date))}${o.total?" · "+fmt(o.total)+" đ":""}</span></div>`;
   const tabs=x.kind==="inv"?`<nav class="tabs small"><button data-a="arcView" data-k="pagesX" aria-selected="${view==="pages"}">Hóa đơn PDF (${invPages.length} trang)</button>${dn?`<button data-a="arcView" data-k="dnc" aria-selected="${view==="dnc"}">Bộ ĐNC đã ký (${sgPages.length?sgPages.length+" trang":"chưa có"})</button>`:""}</nav>`:"";
-  const tools=pages.length?`<div class="row" style="margin:6px 0"><span class="ttl grow">${view==="dnc"?"Bộ ĐNC đã ký":"Hóa đơn"} · ${pages.length} trang</span><button class="b sm" data-a="pdfArc">⬇ Xuất PDF</button><button class="b sm" data-a="printArc">🖨 In</button><button class="b sm d" data-a="toErr" data-k="${view==="dnc"?"dncsig":x.kind==="inv"?"inv":o.mod==="dnc"?"scans":"docs"}" data-id="${view==="dnc"?dn.id:o.id}">${view!=="dnc"&&x.kind==="inv"?"🗑 Xóa hóa đơn":"⚠ Chuyển vào bảng lỗi"}</button>${fileUrl?`<a href="${esc(fileUrl)}" target="_blank" rel="noopener">Mở file gốc</a>`:""}</div>`:"";
+  const tools=pages.length?`<div class="row" style="margin:6px 0"><span class="ttl grow">${view==="dnc"?"Bộ ĐNC đã ký":"Hóa đơn"} · ${pages.length} trang</span><button class="b sm" data-a="pdfArc">⬇ Xuất PDF</button><button class="b sm" data-a="printArc">🖨 In</button><button class="b sm d" data-a="toErr" data-k="${view==="dnc"?"dncsig":x.kind==="inv"?"inv":o.mod==="dnc"?"scans":"docs"}" data-id="${view==="dnc"?dn.id:o.id}">${view==="dnc"?"🗑 Xóa bộ ĐNC đã ký":x.kind==="inv"?"🗑 Xóa hóa đơn":"🗑 Xóa bản scan"}</button>${fileUrl?`<a href="${esc(fileUrl)}" target="_blank" rel="noopener">Mở file gốc</a>`:""}</div>`:"";
   const vp=ps=>`<div class="vpages">${ps.map((p,i)=>`<figure><figcaption>Trang ${i+1}/${ps.length}${view==="pages"&&types[i]?.type?" · "+esc(PAGE[types[i].type]||""):""}</figcaption><img loading="lazy" decoding="async" src="${pimg(p)}" alt="Trang ${i+1}"></figure>`).join("")}</div>`;
   let body;
   if(view==="dnc")body=sgPages.length?vp(sgPages):`<div class="empty">ĐNC ${esc(dn.ifc)} chưa có bản scan đã ký.</div>${dn.status==="printed"?`<div class="row" style="justify-content:center"><button class="b p" data-a="signUp" data-id="${dn.id}">📎 Tải bộ ĐNC đã ký</button></div>`:""}`;
@@ -1891,7 +1904,7 @@ function fnMenu(id,items){items=items.filter(Boolean);if(!items.length)return"";
 function moduleHead(mod,subs){const s=S.msub[mod]||subs[0][0];
   const nd=S.inv.filter(i=>i.status==="draft").length;
   const ne=mod==="dnc"?errList(["dnc"]).length:errList([mod]).length;
-  const btn=mod==="dnc"?fnMenu("dnc",[[`data-a="openUp" data-go="list" data-gm="dnc"`,`📥 Tải hóa đơn${nd?` <span class="cnt">${nd}</span>`:""}`],[`data-a="openUp" data-go="archive" data-gm="dnc"`,"📎 Tải bản scan lưu trữ"],{h:"Cài đặt"},[`data-a="dncSet" data-go="settings" data-gm="dnc"`,"⚙ Cài đặt ĐNC"],[`data-a="dncSet" data-go="ncc" data-gm="dnc"`,"🏢 Danh sách NCC"],{h:"Xóa / bảng lỗi"},[`data-a="errTab" data-k="dnc" data-v="1" data-go="archive" data-gm="dnc"`,`🗑 Bảng lỗi · xóa bản scan, ĐNC sai${ne?` <span class="cnt">${ne}</span>`:""}`]])
+  const btn=mod==="dnc"?fnMenu("dnc",[[`data-a="openUp" data-go="list" data-gm="dnc"`,`📥 Tải hóa đơn${nd?` <span class="cnt">${nd}</span>`:""}`],[`data-a="openUp" data-go="archive" data-gm="dnc"`,"📎 Tải bản scan lưu trữ"],{h:"Cài đặt"},[`data-a="dncSet" data-go="settings" data-gm="dnc"`,"⚙ Cài đặt ĐNC"],[`data-a="dncSet" data-go="ncc" data-gm="dnc"`,"🏢 Danh sách NCC"]])
     :mod==="kk"?`<input type="file" id="svFile" accept="application/pdf" hidden>`+fnMenu("kk",[{h:"Tải lên"},[`data-a="svUp"`,"📄 Tải báo cáo F&amp;B"],[`data-a="openScan" data-k="kk" data-go="scan" data-gm="kk"`,"📎 Tải bản scan"],{h:"Cài đặt"},[`data-a="planEdit" data-go="plan" data-gm="kk"`,"⚙ Cài đặt kế hoạch"],[`data-a="bbEdit"`,"🏢 Thông tin rạp"],[`data-a="hoOpen"`,"🏷 Danh mục mã HO"],{h:"Xóa / bảng lỗi"},[`data-a="errTab" data-k="kk" data-v="1" data-go="scan" data-gm="kk"`,`🗑 Bảng lỗi · xóa bản scan sai${ne?` <span class="cnt">${ne}</span>`:""}`]])
     :fnMenu(mod,Object.entries(FT).filter(([k,v])=>v.mod===mod).map(([k,v])=>[`data-a="newForm" data-k="${k}"`,`＋ ${esc(v.name)}`]).concat(s==="scan"||true?[[`data-a="openScan" data-k="${mod}" data-go="scan" data-gm="${mod}"`,"📎 Tải bản scan"],[`data-a="errTab" data-k="${mod}" data-v="1" data-go="scan" data-gm="${mod}"`,`🗑 Bảng lỗi · xóa bản scan sai${ne?` <span class="cnt">${ne}</span>`:""}`]]:[]));
   return`<div class="panel"><div class="row"><nav class="tabs small grow" role="tablist">${subs.map(([k,l])=>`<button role="tab" data-a="msub" data-m="${mod}" data-k="${k}" aria-selected="${s===k}">${l}</button>`).join("")}</nav>${btn}</div></div>`;}
@@ -2004,9 +2017,9 @@ async function saveForm(skipHo){const f=S.fedit;if(!f)return;if(f.type==="vouche
 const KK_DEF={v:2,start:"2026-01",quy_rap:{mid:1,end:1},quy_fb:{mid:1,end:1},float:{mid:1,end:1},voucher:{mid:1,end:1},dong_phuc:{mid:1,end:1,months:""},fb_dem:{mid:1,end:1},fb_dc:{mid:1,end:1},du_thieu:{mid:0,end:0}};
 /* Quỹ F&B tiền mặt chỉ có ở PHI */
 /* Quỹ F&B: chỉ PHI có, và bỏ từ kỳ 12/2026 (gộp vào biên bản kiểm kê sổ quỹ) */
-const QFB_END="2026-12";
+const QFB_END="2000-01"; /* đã bỏ hẳn quỹ F&B ở cả 6 rạp: không còn trong kế hoạch, không lập mới */
 const kkTypes=ym=>Object.keys(FT).filter(x=>FT[x].mod==="kk"&&(x!=="quy_fb"||(isPilot()&&(ym||curYM())<QFB_END)));
-const kkPlan=()=>{const sp=(S.settings||{}).kkPlan||{};const p=Object.assign(clone(KK_DEF),sp);if(!(sp.v>=2)){p.v=2;p.start=KK_DEF.start;p.dong_phuc=clone(KK_DEF.dong_phuc);}if(!isPilot())delete p.quy_fb;return p;};
+const kkPlan=()=>{const sp=(S.settings||{}).kkPlan||{};const p=Object.assign(clone(KK_DEF),sp);if(!(sp.v>=2)){p.v=2;p.start=KK_DEF.start;p.dong_phuc=clone(KK_DEF.dong_phuc);}delete p.quy_fb;return p;};
 const pad2=n=>String(n).padStart(2,"0");
 function addDays(d,n){const x=new Date(+d.slice(0,4),+d.slice(5,7)-1,+d.slice(8,10)+n);return`${x.getFullYear()}-${pad2(x.getMonth()+1)}-${pad2(x.getDate())}`;}
 function kyDates(ym){const l=new Date(+ym.slice(0,4),+ym.slice(5),0).getDate();return{mid:`${ym}-15`,end:`${ym}-${pad2(l)}`};}
@@ -3098,13 +3111,13 @@ function cashList(rows,done){return`<div class="scroll"><table class="t"><thead>
   ${rows.map(r=>{const days=Math.round((new Date((done?r.ngayHoan:today())+"T00:00:00")-new Date(r.date+"T00:00:00"))/864e5);return`<tr><td>${esc(QUY[r.q].split(" (")[0])}</td><td>${r.noInv&&!done?`<input type="date" data-cashd="${r.q}|${r.i}" value="${esc(r.date)}" style="width:130px" title="Ngày chi tạm, sửa theo ngày chi thực tế">`:fdate(r.date)}</td><td>${esc(r.nguoi)}</td><td>${esc(r.desc)}${r.noInv?` <span class="pill warn">Chưa có HĐ</span>`:""}${r.src==="app"?` <span class="pill">App ghi từ HĐ TK CM</span>`:""}${r.notInFile?` <span class="pill bad">Chưa có trên file kế toán</span>`:""}</td><td>${esc(r.dg)}</td><td>${esc(r.vname||"")}<div class="k">${esc(r.so)}</div></td><td class="n">${fmt(r.amt)}</td>
     ${done?`<td>${fdate(r.ngayHoan)}</td><td class="n">${days<0?`<span class="pill warn" title="Ngày hoàn trước ngày chi">${days}</span>`:days}</td>`:`<td class="n">${days>30?`<span class="pill bad">${days}</span>`:days>15?`<span class="pill warn">${days}</span>`:days}</td><td>${(()=>{const[t,l]=cashDocSt(r);return`<span class="pill ${l}">${t}</span>`})()}</td>`}</tr>`}).join("")||`<tr><td colspan="9" class="empty">Không có khoản nào.</td></tr>`}
   ${rows.length?`<tr class="tot"><td colspan="6">Tổng ${rows.length} khoản</td><td class="n">${fmt(rows.reduce((a,r)=>a+r.amt,0))}</td><td colspan="2"></td></tr>`:""}</tbody></table></div>`;}
-function vCash(){const y=$("#year").value,t=today();const all=["petty","fnb"].flatMap(cashRows);
+function vCash(){const y=$("#year").value,t=today();const all=["petty"].flatMap(cashRows);
   const pend=all.filter(r=>r.st==="pending").sort((a,b)=>a.date.localeCompare(b.date));const done=all.filter(r=>r.st==="done"&&(r.ngayHoan||r.date).startsWith(y)).sort((a,b)=>(b.ngayHoan||"").localeCompare(a.ngayHoan||""));
   const card=q=>{const dm=qDM(q);const ps=q==="float"?0:pendAt(q,t).reduce((a,r)=>a+r.amt,0);const lf=S.forms.filter(f=>qOfForm(f)===q).sort((a,b)=>b.date.localeCompare(a.date))[0];const rc=lf&&cashRec(lf);
     return`<div class="chip"><span class="k">${esc(QUY[q])}</span><b>${fmt(dm)}</b><span class="k">${q==="float"?"Định mức":`Chờ hoàn ${fmt(ps)} · tồn sổ ${fmt(dm-ps)}`}</span>${rc?`<span class="k">Kiểm ${fdate(lf.date)}: ${fmt(rc.cnt)}${rc.covered?` · <b class="${rc.diff?"bad-t":""}">${rc.diff?(rc.diff>0?"dư ":"thiếu ")+fmt(Math.abs(rc.diff)):"khớp sổ"}</b>`:""}</span>${rc.why.length?`<span class="note bad-t" style="max-width:360px;margin-top:4px">${esc(rc.why[0])}</span>`:""}`:""}</div>`;};
-  const src=["petty","fnb"].map(q=>cashDoc(q)).filter(Boolean);
+  const src=["petty"].map(q=>cashDoc(q)).filter(Boolean);
   return`<div class="panel"><div class="row"><span class="ttl grow">Sổ quỹ ${esc(S.settings?.tenRap||"")}</span><button class="b" data-a="dmImp">📥 Import định mức tạm ứng</button><input type="file" id="dmFile" accept=".xlsx,.xls" hidden><button class="b p" data-a="cashImp">📥 Import sổ quỹ (Petty cash)</button><input type="file" id="cashFile" accept=".xlsx,.xls,.xlsm" hidden></div>
-   <div class="chips">${card("petty")}${card("fnb")}${card("float")}</div>
+   <div class="chips">${card("petty")}${card("float")}</div>
 </div></div>
    <div class="panel"><div class="row"><span class="ttl grow">Đã chi – chờ hoàn tạm ứng</span><span class="pill ${pend.length?"warn":"ok"}">${pend.length} khoản · ${fmt(pend.reduce((a,r)=>a+r.amt,0))}</span></div>${cashList(pend,false)}</div>
    <div class="panel"><div class="row"><span class="ttl grow">Đã hoàn tạm ứng – năm ${y}</span><span class="k">${done.length} khoản · ${fmt(done.reduce((a,r)=>a+r.amt,0))}</span></div>${cashList(done,true)}</div>`;}
@@ -3116,14 +3129,14 @@ function cashAttach(f,print){const rc=cashRec(f);if(!rc||rc.q==="float")return""
    <tr class="b"><td colspan="5">Tổng đã chi chưa hoàn (1)</td><td class="r">${fmtEn(rc.ps)}</td></tr><tr><td colspan="5">Định mức tạm ứng (2)</td><td class="r">${fmtEn(rc.dm)}</td></tr><tr><td colspan="5">Tồn quỹ theo sổ (3) = (2) − (1)</td><td class="r">${fmtEn(rc.book)}</td></tr><tr><td colspan="5">Tiền mặt kiểm thực tế (4)</td><td class="r">${fmtEn(rc.cnt)}</td></tr><tr class="b"><td colspan="5">Chênh lệch (4) − (3)${!rc.diff&&rc.raw?` – khớp sổ (lệch lẻ ${fmtEn(rc.raw)} dưới 1.000)`:""}</td><td class="r">${fmtEn(rc.diff)}</td></tr>${rc.why.length?`<tr><td colspan="6"><i>Khoản liên quan chênh lệch:</i> ${rc.why.map(esc).join("<br>")}</td></tr>`:""}</table>
    ${rc.mv&&rc.mv.ok?`<table class="fx bord" style="margin-top:8px"><tr class="b c"><td colspan="2">Đối chiếu với lần kiểm trước ngày ${fdate(rc.mv.f0.date)}</td></tr><tr><td>Tiền kiểm lần trước</td><td class="r" style="width:18%">${fmtEn(rc.mv.c0)}</td></tr><tr><td>(−) Chi trong khoảng (${rc.mv.chi.length} khoản)</td><td class="r">${fmtEn(rc.mv.sc)}</td></tr><tr><td>(+) Nhận hoàn ứng trong khoảng (${rc.mv.hoan.length} khoản)</td><td class="r">${fmtEn(rc.mv.sh)}</td></tr><tr><td>Tiền dự kiến lần này</td><td class="r">${fmtEn(rc.mv.exp)}</td></tr><tr class="b"><td>Chênh lệch so với tiền kiểm thực tế</td><td class="r">${fmtEn(rc.mv.diff)}</td></tr></table>`:""}</div>`;}
 async function cashImport(file){try{const wb=await readXlsx(file);let n=0;const out=[];
-    for(const sn of wb.SheetNames){const q=/f&b|fnb/i.test(sn)?"fnb":/quy rap|quỹ rạp|petty/i.test(IMP.nm(sn))||/Quỹ Rạp/i.test(sn)?"petty":null;if(!q)continue;const r=IMP.cash(aoaOf(wb.Sheets[sn]));if(!r)continue;
+    for(const sn of wb.SheetNames){const q=/f&b|fnb/i.test(sn)?null:/quy rap|quỹ rạp|petty/i.test(IMP.nm(sn))||/Quỹ Rạp/i.test(sn)?"petty":null;if(!q)continue;const r=IMP.cash(aoaOf(wb.Sheets[sn]));if(!r)continue;
       const keep=cashKeep(q,r.rows);await Store.put("cash",q,{quy:q,tamUng:r.tamUng,rows:r.rows.concat(keep),src:file.name,importedAt:nowIso()});n+=r.rows.length;out.push(`${QUY[q]}: ${r.rows.length} khoản${keep.length?` + ${keep.length} khoản app tự ghi chưa có trên file`:""}`);
       if(r.tamUng>0&&+((S.settings?.quyDM||{})[q])!==r.tamUng){const st=clone(S.settings);const old=(st.quyDM||{})[q];st.quyDM=Object.assign({},st.quyDM||{},{[q]:r.tamUng,src:file.name});await Store.setSettings(st);out.push(`định mức ${QUY[q].split(" (")[0]} ${fmt(r.tamUng)} (trước: ${old?fmt(old):"mặc định "+fmt(qDM0(q))})`);}}
-    if(!out.length)throw new Error("Không thấy sheet Tổng hợp Quỹ Rạp / Quỹ F&B.");await Store.addHist({at:nowIso(),summary:"Import sổ quỹ: "+out.join("; ")});render();toast("Đã import sổ quỹ · "+out.join(" · "));}
+    if(!out.length)throw new Error("Không thấy sheet Tổng hợp Quỹ Rạp.");await Store.addHist({at:nowIso(),summary:"Import sổ quỹ: "+out.join("; ")});render();toast("Đã import sổ quỹ · "+out.join(" · "));}
   catch(e){toast("Không import được sổ quỹ: "+(e.message||e),"bad");}}
 async function dmImport(file){try{const wb=await readXlsx(file);let r=null;const key=(S.settings?.tenRap||"").replace(/^Galaxy\s*/i,"").replace(/^Thiso\s*/i,"");
     for(const sn of wb.SheetNames){r=IMP.tamUng(aoaOf(wb.Sheets[sn]),key);if(r)break;}if(!r)throw new Error(`Không thấy dòng của rạp "${key}".`);
-    const st=clone(S.settings);st.quyDM={petty:r.petty,fnb:r.fnb,float:r.float,src:file.name};await Store.setSettings(st);await Store.addHist({at:nowIso(),summary:`Định mức quỹ: rạp ${fmt(r.petty)}, F&B ${fmt(r.fnb)}, Float ${fmt(r.float)}`});render();toast(`Đã cập nhật định mức: quỹ rạp ${fmt(r.petty)}, F&B ${fmt(r.fnb)}, Float ${fmt(r.float)}.`);}
+    const st=clone(S.settings);st.quyDM={petty:r.petty,float:r.float,src:file.name};await Store.setSettings(st);await Store.addHist({at:nowIso(),summary:`Định mức quỹ: rạp ${fmt(r.petty)}, Float ${fmt(r.float)}`});render();toast(`Đã cập nhật định mức: quỹ rạp ${fmt(r.petty)}, Float ${fmt(r.float)}.`);}
   catch(e){toast("Không import được định mức: "+(e.message||e),"bad");}}
 function exportPdf(file){if(!file){toast("Không có file để xuất.","bad");return;}const isPdf=/\.pdf$/i.test(file.name||"")||/\.pdf($|\?)/i.test(file.url||"");
   if(file.url&&(isPdf||file.url.startsWith("fb:"))){(async()=>{try{const b=await getFileBlob(file.url);const ext=(file.name||"").match(/\.\w+$/)?.[0]||".pdf";const nm=(file.name||"chung-tu").replace(/\.\w+$/,"")+ext;await saveFile(nm,b);}catch(e){if((file.pages||[]).length){printScan({file});toast("Không lấy được file PDF gốc, mở bản in từ ảnh trang: chọn \"Lưu thành PDF\".","inf");}else toast("Không tải được file PDF: "+(e.message||e),"bad");}})();return;}
@@ -3433,7 +3446,7 @@ document.addEventListener("click",async e=>{const b0=e.target.closest("[data-a]"
   else if(a==="openScan"){const m=curYM();S.scanEdit={mod:b.dataset.k,type:SCAN_TYPES[b.dataset.k][0],month:m,date:today().startsWith(m)?today():"",linkId:"",note:"",ncc:""};render();}
   else if(a==="closeScan"){S.scanEdit=null;render();}
   else if(a==="selScan"){S.selScan=id;S.arcPage=0;render();}
-  else if(a==="toErr"){const k=b.dataset.k;if(S.arm==="err"+id){S.arm=null;await toErr(k,id);if(S.selArc===id)S.selArc=null;if(k==="dncsig")S.arcView="pages";render();}else{S.arm="err"+id;b.textContent=b.dataset.k==="inv"?"Bấm lần nữa để xóa":"Bấm lần nữa để chuyển";setTimeout(()=>{if(S.arm==="err"+id){S.arm=null;render();}},4000);}}
+  else if(a==="toErr"){const k=b.dataset.k;if(S.arm==="err"+id){S.arm=null;await toErr(k,id);if(S.selArc===id)S.selArc=null;if(k==="dncsig")S.arcView="pages";render();}else{S.arm="err"+id;b.textContent=/^(inv|docs|dncsig)$/.test(b.dataset.k)||b.closest("#view")&&S.tab==="dnc"?"Bấm lần nữa để xóa":"Bấm lần nữa để chuyển";setTimeout(()=>{if(S.arm==="err"+id){S.arm=null;render();}},4000);}}
   else if(a==="errTab"){S.errView["_"+b.dataset.k]=!!b.dataset.v;render();}
   else if(a==="errBack"){await fromErr(b.dataset.k,id);render();}
   else if(a==="errPw"){S.errView[b.dataset.k]="";render();setTimeout(()=>{const i=document.querySelector(`[data-errpw="${CSS.escape(b.dataset.k)}"]`);if(i)i.focus();},0);}
