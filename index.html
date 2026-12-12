@@ -496,13 +496,25 @@ const bankBy=k=>(S.settings?.banks||[]).find(b=>b.key===k)||(k&&S.nccSh?.bank?.[
 let _tplM=null;
 const rapLbl=r=>String(((CFG.accounts||[]).find(a=>a.rap===r)||{}).ten||r);
 /* Đẩy mẫu NCC của rạp đang mở lên danh sách chung (chỉ ghi khi khác) */
-async function nccPush(force){if(!S.settings||(!DEMO&&!S._nccIn))return;const own=S.settings.templates||{},sh=S.nccSh||{},up={};const strip=o=>JSON.stringify((({_rap,_at,_sh,...r})=>r)(o||{}));
+/* Lớp nền: mẫu NCC của PHI nhúng sẵn trong file → rạp nào cũng có danh sách NCC ngay cả khi danh sách chung trên hệ thống còn trống */
+function nccBase(){const T=(DEFAULT_SETTINGS&&DEFAULT_SETTINGS.templates)||{};return{tpl:Object.fromEntries(Object.entries(T).map(([m,t])=>[m,Object.assign(clone(t),{_rap:"PHI",_at:""})])),bank:Object.fromEntries((DEFAULT_SETTINGS.banks||[]).filter(b=>b&&b.key).map(b=>[b.key,Object.assign(clone(b),{_rap:"PHI"})]))};}
+function nccMerge(...L){const o={tpl:{},bank:{}};L.filter(Boolean).forEach(x=>{Object.assign(o.tpl,x.tpl||{});Object.assign(o.bank,x.bank||{});});return o;}
+/* Tài khoản AM đọc được cả 6 rạp: gom mẫu NCC của từng rạp vào danh sách chung (1 lần mỗi phiên) */
+async function nccSweep(){if(DEMO||S._nccSw)return;const u=(CFG.users||[]).find(x=>x.u===S.user?.u);if(!u||u.raps!=="*")return;S._nccSw=true;
+  const all={tpl:{},bank:{}},up={};
+  for(const a of (CFG.accounts||[])){try{const st=(await firebase.database().ref(`ctr/${a.rap}/settings`).once("value")).val()||{};const bk=Array.isArray(st.banks)?st.banks:Object.values(st.banks||{});
+      Object.entries(st.templates||{}).forEach(([m,t])=>{if(!m||/[.#$\[\]\/]/.test(m)||!t)return;const v=Object.assign(clean(clone(t)),{_rap:a.rap,_at:t._at||""});if(!all.tpl[m]||a.rap===(S.nccRaw?.tpl?.[m]?._rap))all.tpl[m]=v;
+        if(!S.nccRaw?.tpl?.[m]&&!up["tpl/"+m])up["tpl/"+m]=Object.assign({},v,{_at:nowIso()});
+        const b=t.payeeKey&&bk.find(x=>x&&x.key===t.payeeKey);if(b){all.bank[b.key]=Object.assign(clean(clone(b)),{_rap:a.rap});if(!S.nccRaw?.bank?.[b.key])up["bank/"+b.key]=all.bank[b.key];}});}catch(e){}}
+  S.nccAll6=all;S.nccSh=nccMerge(nccBase(),all,S.nccRaw);_tplM=null;renderSoon();
+  if(Object.keys(up).length){try{await firebase.database().ref("ctr/_shared/ncc").update(clean(up));}catch(e){toast("Chưa ghi được danh sách NCC chung lên hệ thống: "+(e.message||e),"bad");}}}
+async function nccPush(force){if(!S.settings||(!DEMO&&!S._nccIn))return;const own=S.settings.templates||{},sh=DEMO?(S.nccSh||{}):(S.nccRaw||{}),up={};const strip=o=>JSON.stringify((({_rap,_at,_sh,...r})=>r)(o||{}));
   Object.entries(own).forEach(([m,t])=>{if(!m||/[.#$\[\]\/]/.test(m))return;const cur=sh.tpl?.[m];
     if(!cur||(force&&strip(cur)!==strip(t)))up["tpl/"+m]=Object.assign(clean(clone(t)),{_rap:S.rap,_at:nowIso()});
     const b=t.payeeKey&&(S.settings.banks||[]).find(x=>x.key===t.payeeKey);const cb=b&&sh.bank?.[b.key];if(b&&(!cb||(force&&strip(cb)!==strip(b))))up["bank/"+b.key]=Object.assign(clean(clone(b)),{_rap:S.rap});});
   if(!Object.keys(up).length)return;
   if(DEMO){S.nccSh=clone(sh);for(const[k,v]of Object.entries(up)){const[a,b]=k.split("/");(S.nccSh[a]=S.nccSh[a]||{})[b]=v;}_tplM=null;return;}
-  try{await firebase.database().ref("ctr/_shared/ncc").update(clean(up));}catch(e){}}
+  try{await firebase.database().ref("ctr/_shared/ncc").update(clean(up));}catch(e){if(!S._nccErr){S._nccErr=1;toast("Chưa ghi được danh sách NCC chung lên hệ thống: "+(e.message||e),"bad");}}}
 const tpls=()=>{const own=S.settings?.templates||{},sh=S.nccSh?.tpl||{};if(_tplM&&_tplM.o===own&&_tplM.s===sh)return _tplM.v;
   const v=Object.assign({},...Object.entries(sh).filter(([m])=>!own[m]).map(([m,t])=>({[m]:Object.assign({},t,{_sh:t._rap||"?"})})),own);_tplM={o:own,s:sh,v};return v;};
 const KPROWS=(KP["2026"]?.rows)||[];
@@ -636,7 +648,7 @@ const Store={
     firebase.database().ref("ctr/_shared/ho").on("value",s=>{const v=s.val()||{};S.ho={add:v.add||{},map:v.map||{},edit:v.edit||{},ren:v.ren||{},log:v.log||{}};_hoIx=null;renderSoon();hoAutoRelink();},onErr);
     root.child("vpp").on("value",s=>{S.vpp=s.val()||{};_vpL=null;if(!s.exists())vpAutoSeed();renderSoon();},onErr);
     if(S.rap===RENT_RAP)root.child("rent").on("value",s=>{S.rent=s.val()||{};if(!s.exists())rentAutoSeed();renderSoon();},onErr);
-    firebase.database().ref("ctr/_shared/ncc").on("value",s=>{S.nccSh=s.val()||{};S._nccIn=true;renderSoon();setTimeout(nccPush,500);},onErr);
+    firebase.database().ref("ctr/_shared/ncc").on("value",s=>{S.nccRaw=s.val()||{};S.nccSh=nccMerge(nccBase(),S.nccAll6,S.nccRaw);S._nccIn=true;renderSoon();setTimeout(nccPush,500);setTimeout(nccSweep,800);},onErr);
     firebase.database().ref("ctr/_shared/vppItems").on("value",s=>{S.vppAdd=s.val()||{};_vpI=null;renderSoon();},onErr);
     root.child("hist").limitToLast(30).on("value",s=>{S.hist=list(s.val()).sort((a,b)=>(b.at||"").localeCompare(a.at||""));},onErr);
     firebase.database().ref(".info/connected").on("value",s=>{$("#stat").textContent=s.val()?"● Đã đồng bộ":"○ Mất kết nối, thay đổi sẽ gửi khi có mạng";});
